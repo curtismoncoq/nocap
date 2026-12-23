@@ -36,8 +36,9 @@ impl Source {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Transcript {
-    pub video_id: String,
-    pub url: String,
+    /// Absent for local files, like the other YouTube metadata.
+    pub video_id: Option<String>,
+    pub url: Option<String>,
     pub title: Option<String>,
     pub channel: Option<String>,
     /// Publication date as `YYYY-MM-DD`.
@@ -47,6 +48,8 @@ pub struct Transcript {
     pub linked_time: Option<u64>,
     pub language: Option<String>,
     pub source: Source,
+    /// The ID of the speech model, for local transcription.
+    pub model: Option<String>,
     pub chapters: Vec<Chapter>,
     /// Cleaned text, see [`crate::cleanup`].
     pub segments: Vec<Segment>,

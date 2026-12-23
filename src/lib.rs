@@ -5,14 +5,17 @@ pub mod cleanup;
 pub mod error;
 mod failure;
 pub mod hub;
+pub mod inference;
 pub mod input;
 pub mod json;
+pub mod local;
 pub mod models;
 pub mod output;
 pub mod progress;
 pub mod pull;
 pub mod recommend;
 pub mod remove;
+pub mod temp;
 pub mod transcript;
 pub mod youtube;
 

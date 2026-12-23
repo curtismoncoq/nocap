@@ -7,14 +7,19 @@ use crate::transcript::{Chapter, Transcript, paragraphs};
 use crate::youtube::{Info, Track, TrackKind};
 
 pub fn markdown(transcript: &Transcript, raw: bool, timestamps: bool) -> String {
-    let title = transcript.title.as_deref().unwrap_or(&transcript.video_id);
+    let title = transcript
+        .title
+        .as_deref()
+        .or(transcript.video_id.as_deref())
+        .unwrap_or_default();
     let fields = [
         ("Channel", transcript.channel.as_deref().map(one_line)),
         ("Published", transcript.published.clone()),
         ("Duration", transcript.duration.map(|s| clock(s as u64))),
         ("Language", transcript.language.clone()),
         ("Source", Some(transcript.source.as_str().to_owned())),
-        ("URL", Some(transcript.url.clone())),
+        ("Model", transcript.model.clone()),
+        ("URL", transcript.url.clone()),
         ("Linked time", transcript.linked_time.map(clock)),
     ];
     let mut out = header(title, fields);

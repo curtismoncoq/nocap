@@ -94,7 +94,9 @@ fn an_existing_file_is_not_mistaken_for_a_video_id() {
 
     let run = sandbox.run(&[ID]);
 
-    assert_eq!(run.code, 2);
+    // A local file then needs a model, or a platform that can run one.
+    let apple_silicon = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    assert_eq!(run.code, if apple_silicon { 2 } else { 5 });
     assert!(sandbox.calls().is_empty());
 }
 

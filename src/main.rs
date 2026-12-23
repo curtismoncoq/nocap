@@ -45,10 +45,11 @@ fn run() -> Result<(), Error> {
         })
     } else {
         // Clap requires an input when there is no subcommand.
-        nocap::retrieve(
-            args.input.as_deref().unwrap_or_default(),
-            &args.credentials(),
-        )
+        let input = args.input.as_deref().unwrap_or_default();
+        match nocap::input::local_path(input) {
+            Some(path) => nocap::local::transcribe(path, args.model.as_deref()),
+            None => nocap::retrieve(input, &args.credentials()),
+        }
         .map(|transcript| {
             if args.json {
                 json::transcript(&transcript, args.raw)
