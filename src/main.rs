@@ -29,14 +29,24 @@ fn run() -> Result<(), Error> {
     if !args.quiet && !args.json {
         progress::enable();
     }
-    let transcript = nocap::retrieve(&args.input);
-    progress::finish();
-    let transcript = transcript?;
-    print(&if args.json {
-        json::transcript(&transcript)
+    let result = if args.info || args.chapters {
+        nocap::inspect(&args.input).map(|info| match (args.info, args.json) {
+            (true, true) => json::info(&info),
+            (true, false) => output::info(&info),
+            (false, true) => json::chapters(&info),
+            (false, false) => output::chapters(&info),
+        })
     } else {
-        output::markdown(&transcript, args.timestamps)
-    })
+        nocap::retrieve(&args.input).map(|transcript| {
+            if args.json {
+                json::transcript(&transcript)
+            } else {
+                output::markdown(&transcript, args.timestamps)
+            }
+        })
+    };
+    progress::finish();
+    print(&result?)
 }
 
 fn print(result: &str) -> Result<(), Error> {

@@ -1,5 +1,7 @@
 //! Metadata and captions through yt-dlp.
 
+mod info;
+
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
@@ -12,6 +14,7 @@ use serde::de::IgnoredAny;
 use crate::input::Video;
 use crate::transcript::{Segment, Source, Transcript};
 use crate::{Error, ErrorCode, progress};
+pub use info::{Info, Track, TrackKind, inspect};
 
 /// Keeps the user's yt-dlp configuration, plugins, cache and cookies out.
 const ISOLATION: &[&str] = &[
@@ -34,26 +37,13 @@ struct Metadata {
     live_status: Option<String>,
     subtitles: Option<BTreeMap<String, IgnoredAny>>,
     automatic_captions: Option<BTreeMap<String, IgnoredAny>>,
+    chapters: Option<Vec<info::RawChapter>>,
 }
 
 pub fn retrieve(video: &Video) -> Result<Transcript, Error> {
     let url = video.canonical_url();
     let workdir = tempfile::tempdir().map_err(io_error)?;
-
-    progress::step("Fetching metadata");
-    let json = yt_dlp(["--dump-single-json", "--", &url])?;
-    let metadata: Metadata = serde_json::from_slice(&json)
-        .map_err(|_| extraction_failed("yt-dlp returned unreadable metadata"))?;
-    if matches!(
-        metadata.live_status.as_deref(),
-        Some("is_live" | "is_upcoming")
-    ) {
-        return Err(Error::new(
-            ErrorCode::InvalidInput,
-            "ongoing and upcoming streams are not supported",
-            "Try again after the stream has ended.",
-        ));
-    }
+    let (json, metadata) = fetch_metadata(&url)?;
 
     let language = human_track(&metadata)?;
     let info = workdir.path().join("info.json");
@@ -90,7 +80,47 @@ pub fn retrieve(video: &Video) -> Result<Transcript, Error> {
         linked_time: video.linked_time,
         language: Some(language),
         source: Source::ManualCaptions,
+        chapters: info::chapters(metadata.chapters),
         segments,
+    })
+}
+
+/// Metadata of a video that is not streaming, as yt-dlp's JSON and parsed.
+fn fetch_metadata(url: &str) -> Result<(Vec<u8>, Metadata), Error> {
+    progress::step("Fetching metadata");
+    let json = yt_dlp(["--dump-single-json", "--", url])?;
+    let metadata: Metadata = serde_json::from_slice(&json)
+        .map_err(|_| extraction_failed("yt-dlp returned unreadable metadata"))?;
+    if matches!(
+        metadata.live_status.as_deref(),
+        Some("is_live" | "is_upcoming")
+    ) {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "ongoing and upcoming streams are not supported",
+            "Try again after the stream has ended.",
+        ));
+    }
+    Ok((json, metadata))
+}
+
+/// Codes end up in a yt-dlp pattern and a file name.
+fn is_track_code(code: &str) -> bool {
+    code != "live_chat"
+        && !code.starts_with('-')
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn original_language(metadata: &Metadata) -> Option<&str> {
+    // yt-dlp labels the original automatic track `<code>-orig`.
+    metadata.language.as_deref().or_else(|| {
+        metadata
+            .automatic_captions
+            .iter()
+            .flat_map(BTreeMap::keys)
+            .find_map(|code| code.strip_suffix("-orig"))
     })
 }
 
@@ -101,26 +131,10 @@ fn human_track(metadata: &Metadata) -> Result<String, Error> {
         .iter()
         .flat_map(BTreeMap::keys)
         .map(String::as_str)
-        // Codes end up in a yt-dlp pattern and a file name.
-        .filter(|code| {
-            *code != "live_chat"
-                && !code.starts_with('-')
-                && code
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        })
+        .filter(|code| is_track_code(code))
         .collect();
 
-    // yt-dlp labels the original automatic track `<code>-orig`.
-    let original = metadata.language.as_deref().or_else(|| {
-        metadata
-            .automatic_captions
-            .iter()
-            .flat_map(BTreeMap::keys)
-            .find_map(|code| code.strip_suffix("-orig"))
-    });
-
-    let Some(original) = original else {
+    let Some(original) = original_language(metadata) else {
         return match tracks[..] {
             [] => Err(no_captions()),
             [only] => Ok(only.to_owned()),

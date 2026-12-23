@@ -1,0 +1,37 @@
+{
+  "id": "dQw4w9WgXcQ",
+  "title": "How Tides Work",
+  "channel": "Coastal Science",
+  "upload_date": "20240307",
+  "duration": 213,
+  "language": "en-US",
+  "live_status": "not_live",
+  "chapters": [
+    {"start_time": 0, "title": "The moon", "end_time": 95},
+    {"start_time": 95, "title": "The sun", "end_time": 213}
+  ],
+  "subtitles": {
+    "fr": [{"ext": "json3", "url": "https://example.invalid/timedtext?lang=fr", "name": "French"}],
+    "en": [{"ext": "json3", "url": "https://example.invalid/timedtext?lang=en", "name": "English"}],
+    "live_chat": [{"ext": "json"}]
+  },
+  "automatic_captions": {
+    "en": [
+      {"ext": "vtt", "url": "https://example.invalid/hls/en", "protocol": "m3u8_native"},
+      {"ext": "json3", "url": "https://example.invalid/timedtext?kind=asr&lang=en", "name": "English"}
+    ],
+    "en-orig": [{"ext": "json3", "url": "https://example.invalid/timedtext?kind=asr&lang=en", "name": "English (Original)"}],
+    "de": [{"ext": "json3", "url": "https://example.invalid/timedtext?kind=asr&lang=en&tlang=de", "name": "German"}],
+    "fr": [{"ext": "json3", "url": "https://example.invalid/timedtext?kind=asr&lang=en&tlang=fr", "name": "French"}],
+    "es": [{"ext": "vtt", "url": "https://example.invalid/hls/es", "protocol": "m3u8_native"}]
+  },
+  "formats": [
+    {"format_id": "233-0", "vcodec": "none", "language": "de", "language_preference": null, "format_note": "Deutsch - dubbed"},
+    {"format_id": "251-0", "vcodec": "none", "acodec": "opus", "language": "fr", "language_preference": -1, "format_note": "French, medium"},
+    {"format_id": "251-1", "vcodec": "none", "acodec": "opus", "language": "en-desc", "language_preference": -10, "format_note": "English descriptive, medium"},
+    {"format_id": "251-drc", "vcodec": "none", "acodec": "opus", "language": "en-US", "language_preference": 10, "format_note": "English (US) original (default), medium, DRC"},
+    {"format_id": "251-2", "vcodec": "none", "acodec": "opus", "language": "en-US", "language_preference": 10, "format_note": "English (US) original (default), medium"},
+    {"format_id": "18", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2", "language": "en", "language_preference": -1},
+    {"format_id": "sb0", "vcodec": "none", "acodec": "none", "language": null}
+  ]
+}

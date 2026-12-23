@@ -11,6 +11,14 @@ pub struct Args {
     /// YouTube link (in quotes) or video ID; put `--` before an ID starting with `-`
     pub input: String,
 
+    /// Show metadata, chapters and tracks without downloading media
+    #[arg(long, conflicts_with = "chapters")]
+    pub info: bool,
+
+    /// List the video's chapters
+    #[arg(long)]
+    pub chapters: bool,
+
     /// Print one JSON document; failures become JSON on stderr
     #[arg(long)]
     pub json: bool,
