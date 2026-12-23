@@ -335,8 +335,6 @@ fn without_downloads_names_the_pull_command_and_never_switches() {
     let fallback = format!("{OFFLINE}fallback = \"cohere-2\"\n");
     for (toml, flags, installed, pull) in [
         (OFFLINE, &[][..], &[][..], TURBO),
-        // Too narrow to stand in for the broad model.
-        (OFFLINE, &[], &[NANO], TURBO),
         (OFFLINE, &["--lang", "fr"], &[PARAKEET], NANO),
         (OFFLINE, &["--model", "cohere-2"], &[NANO, TURBO], COHERE),
         (&routes, &["--lang", "fr"], &[NANO, COHERE], TURBO),
@@ -443,4 +441,113 @@ fn progress_names_a_better_model_that_is_not_installed() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     let line = format!("Using {TURBO} (35 B); {PARAKEET} ranks higher but is not installed\n");
     assert!(run.stderr.contains(&line), "{}", run.stderr);
+}
+
+/// Turbo, the broadest, is left without measurements.
+fn unmeasure_turbo(sandbox: &Sandbox) {
+    let mut catalog = catalog();
+    catalog["results"].as_object_mut().unwrap().remove(TURBO);
+    sandbox.fake("catalog.json", &catalog.to_string());
+}
+
+/// (usual languages, flags, installed models, expected model)
+type Offline<'a> = (&'a str, &'a [&'a str], &'a [&'a str], &'a str);
+
+fn offline(usual: &str) -> String {
+    format!("{usual}{OFFLINE}")
+}
+
+const DE: &str = "languages = [\"de\"]\n";
+
+fn check_offline(cases: &[Offline], change: fn(&Sandbox)) {
+    for &(usual, flags, installed, expected) in cases {
+        let sandbox = sandbox(installed, &offline(usual), "");
+        change(&sandbox);
+
+        let run = run(&sandbox, &[&["--json"], flags].concat());
+
+        let case = format!("{usual:?} {flags:?} {installed:?}");
+        assert_eq!(used(&run), expected, "{case}");
+    }
+}
+
+#[test]
+fn without_downloads_any_installed_model_for_the_known_language_serves() {
+    check_offline(
+        &[
+            (DE, &["--lang", "fr"], &[NANO], NANO),
+            // None has German too, so the ranking decides.
+            (DE, &["--lang", "en"], &[NANO, PARAKEET], PARAKEET),
+        ],
+        |_| {},
+    );
+    check_offline(
+        &[
+            // Covering the usual language beats being measured.
+            (DE, &["--lang", "fr"], &[NANO, TURBO], TURBO),
+            (DE, &["--lang", "fr"], &[TURBO], TURBO),
+            ("", &["--lang", "fr"], &[TURBO], TURBO),
+            ("", &["--lang", "fr"], &[NANO, TURBO], NANO),
+        ],
+        unmeasure_turbo,
+    );
+}
+
+#[test]
+fn without_downloads_unknown_speech_takes_an_installed_model_that_detects_it() {
+    check_offline(
+        &[
+            // The broadest, with no usual language to go by or none covered.
+            ("", &[], &[NANO], NANO),
+            ("", &[], &[NANO, COHERE, PARAKEET], COHERE),
+            (DE, &[], &[NANO, PARAKEET], NANO),
+        ],
+        |_| {},
+    );
+    check_offline(&[(DE, &[], &[NANO, TURBO], TURBO)], unmeasure_turbo);
+}
+
+#[test]
+fn says_when_the_usual_languages_are_not_all_covered() {
+    let warning = "it does not support all your usual languages";
+    for (usual, installed, warned) in [(DE, NANO, true), (EN_FR, NANO, false)] {
+        let sandbox = sandbox(&[installed], &offline(usual), "");
+
+        let run = run(&sandbox, &[]);
+
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        assert_eq!(run.stderr.contains(warning), warned, "{}", run.stderr);
+    }
+}
+
+#[test]
+fn without_downloads_and_nothing_that_serves_asks_for_the_best_choice() {
+    for (usual, flags, pull) in [
+        ("", &[][..], TURBO),
+        (DE, &[], COHERE),
+        ("", &["--lang", "fr"], NANO),
+    ] {
+        // It cannot detect a language, and has only English.
+        let sandbox = sandbox(&[PARAKEET], &offline(usual), "");
+
+        let run = run(&sandbox, &[&["--quiet"], flags].concat());
+
+        assert_failed(
+            &run,
+            5,
+            "MODEL_UNAVAILABLE",
+            &format!("`nocap models pull {pull}`"),
+        );
+    }
+}
+
+#[test]
+fn with_downloads_the_better_model_is_still_fetched() {
+    // The stub has only nano, so fetching Cohere fails.
+    let hub = StubHub::new();
+    let sandbox = sandbox(&[NANO], DE, "");
+
+    let run = run_with_hub(&hub, &sandbox, &["--quiet", "--lang", "fr"]);
+
+    assert_failed(&run, 5, "MODEL_UNAVAILABLE", "404");
 }

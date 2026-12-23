@@ -1,6 +1,8 @@
 //! Which model transcribes one recording. [`choose`] decides from what it is
 //! given alone; ranking is [`recommend`](crate::recommend)'s.
 
+use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use crate::config::Config;
@@ -26,6 +28,8 @@ pub struct Chosen {
     installed: Option<PathBuf>,
     /// The model ranked above this one, which is not installed.
     better: Option<String>,
+    /// Speech in an unknown language, and a model that lacks a usual one.
+    misses_usual: bool,
 }
 
 impl Chosen {
@@ -39,8 +43,13 @@ impl Chosen {
         let better = self.better.as_ref().map_or_else(String::new, |id| {
             format!("; {id} ranks higher but is not installed")
         });
+        let misses = if self.misses_usual {
+            "; it does not support all your usual languages"
+        } else {
+            ""
+        };
         progress::step(&format!(
-            "Using {} ({}){better}",
+            "Using {} ({}){better}{misses}",
             self.model.id,
             models::size(self.model.weights.size)
         ));
@@ -61,7 +70,8 @@ pub fn select(request: &Request, config: &Config) -> Result<Chosen, Error> {
 /// An explicit model wins, then the route for the known language. Either is
 /// used or downloaded, never replaced. Otherwise the models that can serve are
 /// ranked for the known and usual languages, and failing that the fallback
-/// stands. Fails if the choice needs a download and downloads are off.
+/// stands. With downloads off, an installed model that can serve replaces an
+/// automatic choice; a choice that still needs a download fails.
 pub fn choose(
     mut models: Vec<Model>,
     request: &Request,
@@ -94,6 +104,7 @@ pub fn choose(
         (None, Some(id)) => Some(find(&models, id)?),
         (None, None) => None,
     };
+    let mut misses_usual = false;
     let (model, path, better) = if let Some(index) = pinned {
         let model = models.swap_remove(index);
         if let Some(known) = known.as_ref().filter(|l| !model.languages.contains(l)) {
@@ -137,7 +148,6 @@ pub fn choose(
             rank(&languages)?
         };
         let (id, path, better) = match (ranked, &config.models.fallback) {
-            (Some(ranked), _) => ranked,
             (None, Some(id)) => {
                 let index = find(&models, id).map_err(|_| {
                     let why = match &known {
@@ -151,13 +161,31 @@ pub fn choose(
                 })?;
                 (id.clone(), installed(&models[index])?, None)
             }
-            (None, None) => rank(&[])?.ok_or_else(|| {
-                Error::new(
-                    ErrorCode::ModelUnavailable,
-                    "no model can be chosen automatically for this recording",
-                    "Pass --model ID; `nocap models list` shows the models.",
-                )
-            })?,
+            (ranked, _) => {
+                let choice = match ranked {
+                    Some(ranked) => Some(ranked),
+                    None => rank(&[])?,
+                };
+                let downloads = choice.as_ref().is_some_and(|(_, path, _)| path.is_none());
+                let stand_in = if config.models.auto_download || !(downloads || choice.is_none()) {
+                    None
+                } else {
+                    on_hand(&mut models, known.as_ref(), config, installed)?
+                };
+                match stand_in {
+                    Some((id, path, misses)) => {
+                        misses_usual = misses;
+                        (id, Some(path), choice.map(|(best, ..)| best))
+                    }
+                    None => choice.ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::ModelUnavailable,
+                            "no model can be chosen automatically for this recording",
+                            "Pass --model ID; `nocap models list` shows the models.",
+                        )
+                    })?,
+                }
+            }
         };
         let index = find(&models, &id)?;
         (models.swap_remove(index), path, better)
@@ -175,7 +203,59 @@ pub fn choose(
         hint,
         installed: path,
         better,
+        misses_usual,
     })
+}
+
+/// The installed model to use when downloads are off, and whether speech in an
+/// unknown language may be in a usual one it lacks. `models` can all
+/// transcribe the recording; if one is installed, it is narrowed to those
+/// considered. Models that
+/// support every usual language come first, then the ranking, then the
+/// unmeasured; with nothing to rank on, the broadest.
+fn on_hand(
+    models: &mut Vec<Model>,
+    known: Option<&String>,
+    config: &Config,
+    installed: &dyn Fn(&Model) -> Result<Option<PathBuf>, Error>,
+) -> Result<Option<(String, PathBuf, bool)>, Error> {
+    let mut paths = HashMap::new();
+    for model in models.iter() {
+        if let Some(path) = installed(model)? {
+            paths.insert(model.id.clone(), path);
+        }
+    }
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    models.retain(|model| paths.contains_key(&model.id));
+    let covers = |model: &Model| config.languages.iter().all(|l| model.languages.contains(l));
+    let all = models.iter().any(covers);
+    if all {
+        models.retain(covers);
+    }
+    let languages: Vec<String> = known
+        .into_iter()
+        .chain(&config.languages)
+        .cloned()
+        .collect();
+    let ranked = if languages.is_empty() || (known.is_none() && !all) {
+        None
+    } else {
+        recommend_with(models, &languages, config.preference, installed)?
+            .best
+            .map(|best| best.model.id.clone())
+    };
+    let broadest = || {
+        models
+            .iter()
+            .max_by_key(|m| (m.languages.len(), Reverse(m.weights.size), Reverse(&m.id)))
+            .map(|model| model.id.clone())
+    };
+    Ok(ranked.or_else(broadest).and_then(|id| {
+        let path = paths.remove(&id)?;
+        Some((id, path, known.is_none() && !all))
+    }))
 }
 
 /// The model automatic selection would run, its weights, and the better one it
