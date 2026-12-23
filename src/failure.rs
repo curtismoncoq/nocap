@@ -1,6 +1,5 @@
 //! What a failed yt-dlp run means, and whether repeating it can help.
 
-use std::env;
 use std::time::{Duration, SystemTime};
 
 use crate::{Error, ErrorCode};
@@ -51,15 +50,22 @@ pub fn diagnose(stdout: &[u8], stderr: &[u8], authenticated: bool, attempt: u32)
         transient = false;
         error.hint = format!("The server asked to wait {asked} seconds before trying again.");
     }
-    let retry_after = (transient && attempt < RETRIES).then(|| {
-        // Tests shrink the unit so that backoff does not really wait.
-        let unit = env::var("NOCAP_RETRY_UNIT_MS")
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(1000);
-        Duration::from_millis(unit) * u32::try_from(asked.max(1 << attempt)).unwrap_or(u32::MAX)
-    });
+    let retry_after = (transient && attempt < RETRIES)
+        .then(|| retry_unit() * u32::try_from(asked.max(1 << attempt)).unwrap_or(u32::MAX));
     Failure { error, retry_after }
+}
+
+/// What the backoff and server delays are counted in.
+fn retry_unit() -> Duration {
+    // Tests shrink it so that backoff does not really wait. Release builds
+    // compile this out.
+    #[cfg(debug_assertions)]
+    if let Some(unit) =
+        std::env::var_os("NOCAP_TEST_RETRY_UNIT_MS").and_then(|value| value.to_str()?.parse().ok())
+    {
+        return Duration::from_millis(unit);
+    }
+    Duration::from_secs(1)
 }
 
 pub fn extraction_failed(message: &str) -> Error {

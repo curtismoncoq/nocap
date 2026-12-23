@@ -85,7 +85,7 @@ impl Sandbox {
             .env("TMPDIR", self.path("tmp"))
             .env("NOCAP_FAKE_DIR", self.path("fake"))
             // Retry backoff without real waiting.
-            .env("NOCAP_RETRY_UNIT_MS", "1");
+            .env("NOCAP_TEST_RETRY_UNIT_MS", "1");
         command
     }
 

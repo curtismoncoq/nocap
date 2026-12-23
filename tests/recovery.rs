@@ -186,7 +186,7 @@ fn timed_retry(traffic: &str) -> (Run, usize, Duration) {
     let started = Instant::now();
     let run = sandbox
         .command()
-        .env("NOCAP_RETRY_UNIT_MS", "20")
+        .env("NOCAP_TEST_RETRY_UNIT_MS", "20")
         .args(["--quiet", URL])
         .output()
         .unwrap();
@@ -228,7 +228,7 @@ fn backs_off_exponentially() {
     let started = Instant::now();
     sandbox
         .command()
-        .env("NOCAP_RETRY_UNIT_MS", "200")
+        .env("NOCAP_TEST_RETRY_UNIT_MS", "200")
         .args(["--quiet", URL])
         .output()
         .unwrap();
