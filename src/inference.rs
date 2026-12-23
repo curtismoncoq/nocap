@@ -116,7 +116,7 @@ impl Engine {
         if silent(audio) {
             return Ok(nothing);
         }
-        let mut output = match &mut self.0 {
+        let mut output: Output = match &mut self.0 {
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             Loaded::Native(engine) => engine.run(audio, language),
             #[cfg(debug_assertions)]
