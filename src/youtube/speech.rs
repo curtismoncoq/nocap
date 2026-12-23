@@ -15,7 +15,10 @@ use crate::config::Config;
 use crate::input::Video;
 use crate::section::Selection;
 use crate::transcript::Transcript;
-use crate::{Error, ErrorCode, audio, choose, inference, language, limit, local, progress, temp};
+use crate::{
+    Error, ErrorCode, audio, cache, choose, inference, language, limit, local, progress, temp,
+    transcriptions,
+};
 
 /// Whether audio may or must be transcribed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +49,25 @@ pub(super) struct Pending {
     pub metadata: Metadata,
     /// The selected track, if the video says which one that is.
     pub audio: Option<Track>,
+    /// Whether the transcription is to be cached.
+    pub cache: bool,
+}
+
+/// The part of the video a request asks for, as far as that is known before
+/// its chapters and length are.
+pub(super) fn part(video: &Video, options: &Options) -> String {
+    let Selection {
+        start,
+        end,
+        chapter,
+        from_url_time,
+        ..
+    } = *options.selection;
+    let linked = video.linked_time.filter(|_| from_url_time);
+    format!(
+        "{:?} {start:?} {end:?} {chapter:?} {linked:?}",
+        options.inference
+    )
 }
 
 /// Whether transcribing the audio can replace the captions that `error` says
@@ -68,7 +90,7 @@ pub(super) fn can_stand_in(
 }
 
 /// The language the selected audio is known to be in.
-fn speech_language(metadata: &Metadata, audio: Option<&Track>) -> Option<String> {
+pub(super) fn speech_language(metadata: &Metadata, audio: Option<&Track>) -> Option<String> {
     let own = audio.and_then(|track| track.language.clone());
     let language = match audio.map(|track| track.kind) {
         // The video's language is that of its original speech.
@@ -84,7 +106,7 @@ fn speech_language(metadata: &Metadata, audio: Option<&Track>) -> Option<String>
 }
 
 /// Unless the selected audio is known to be in another language.
-fn may_speak(metadata: &Metadata, audio: Option<&Track>, requested: &str) -> bool {
+pub(super) fn may_speak(metadata: &Metadata, audio: Option<&Track>, requested: &str) -> bool {
     speech_language(metadata, audio).is_none_or(|speech| {
         match (language::code(&speech), language::code(requested)) {
             (Some(speech), Some(requested)) => speech == requested,
@@ -98,13 +120,15 @@ pub(super) fn transcribe(
     pending: Pending,
     languages: &Languages,
     options: &Options,
-) -> Result<Transcript, Error> {
+    cache: Option<&cache::Video>,
+) -> Result<(Transcript, bool), Error> {
     let Pending {
         session,
         workdir,
         json,
         metadata,
         audio,
+        cache: keep,
     } = pending;
     if options.inference == Inference::Forced
         && let Some(requested) = languages.captions.as_deref()
@@ -187,7 +211,14 @@ pub(super) fn transcribe(
     }
     let heard = audio::probe(&file)
         .and_then(|recording| {
-            local::hear(&recording, &file, window, &weights, chosen.hint.as_deref())
+            local::hear(
+                &recording,
+                &file,
+                window,
+                &weights,
+                chosen.hint.as_deref(),
+                options.config.transcription.jobs,
+            )
         })
         // The file is nocap's own, not an input to complain about.
         .map_err(|error| match error.code {
@@ -195,15 +226,20 @@ pub(super) fn transcribe(
             _ => error,
         })?;
 
-    Ok(Transcript {
+    let transcript = Transcript {
         duration: transcript.duration.or(heard.duration),
         language: heard.language,
         audio_track: Some(track),
-        model: Some(chosen.model.id),
+        model: Some(chosen.model.id.clone()),
         raw_segments: heard.segments.clone(),
         segments: heard.segments,
         ..transcript
-    })
+    };
+    let saved = cache.filter(|_| keep).is_some_and(|cache| {
+        let hint = chosen.hint.as_deref();
+        transcriptions::save(cache, &chosen.model, hint, window, None, &transcript)
+    });
+    Ok((transcript, saved))
 }
 
 fn no_audio() -> Error {

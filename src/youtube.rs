@@ -82,55 +82,84 @@ pub fn retrieve(
     options: &Options,
 ) -> Result<Transcript, Error> {
     // Authenticated results can be private: they leave no trace, not even a
-    // lock naming the video, and see none. Forced transcription reads no
-    // captions, so the cache has nothing for it.
-    let cache = (reuse != Reuse::Bypass
-        && options.inference != Inference::Forced
-        && !credentials.is_authenticated())
-    .then(|| cache::Video::open(&video.id))
-    .flatten();
+    // lock naming the video, and see none.
+    let cache = (reuse != Reuse::Bypass && !credentials.is_authenticated())
+        .then(|| cache::Video::open(&video.id))
+        .flatten();
+    let cache = cache.as_ref();
+    let refresh = reuse == Reuse::Refresh;
     let extract = || {
         let session = Session::open(credentials)?;
-        fetch(video, session, languages, options.inference, cache.as_ref())
+        fetch(video, session, languages, options.inference, cache)
     };
-    let found = match &cache {
+    let run = || {
+        // Forced transcription reads no captions, so shares none.
+        let reading = cache.filter(|_| options.inference != Inference::Forced);
+        let found = match reading {
+            Some(cache) => cache.share(
+                &[
+                    languages.captions.as_deref(),
+                    languages.audio.as_deref(),
+                    // Missing captions fail only this kind, and waiters share
+                    // failures.
+                    (options.inference == Inference::Forbidden).then_some("captions only"),
+                ],
+                refresh,
+                || {
+                    reuse::cached(cache, video, languages)
+                        .map(|t| Found::Captions(Box::new(t), true))
+                },
+                || {
+                    let found = extract()?;
+                    let saved = matches!(found, Found::Captions(_, true));
+                    Ok((found, saved))
+                },
+            ),
+            None => extract(),
+        }?;
+        // Outside that lock: what may be transcribed differs between requests
+        // that read the same captions.
+        match found {
+            Found::Captions(transcript, saved) => Ok((*transcript, saved)),
+            Found::Speech(pending) => {
+                speech::transcribe(video, *pending, languages, options, cache)
+            }
+        }
+    };
+    // A request that may transcribe also takes turns with identical ones as a
+    // whole, so that they download and transcribe once.
+    match cache.filter(|_| options.inference != Inference::Forbidden) {
         Some(cache) => cache.share(
             &[
                 languages.captions.as_deref(),
                 languages.audio.as_deref(),
-                // Missing captions fail only this kind, and waiters share
-                // failures.
-                (options.inference == Inference::Forbidden).then_some("captions only"),
+                options.model,
+                Some(&speech::part(video, options)),
             ],
-            reuse == Reuse::Refresh,
-            || reuse::cached(cache, video, languages).map(|t| Found::Captions(Box::new(t))),
-            extract,
+            refresh,
+            || reuse::answer(cache, video, languages, options),
+            run,
         ),
-        None => extract().map(|(found, _)| found),
-    }?;
-    // Outside the lock: what may be transcribed differs between requests that
-    // read the same captions.
-    match found {
-        Found::Captions(transcript) => Ok(*transcript),
-        Found::Speech(pending) => speech::transcribe(video, *pending, languages, options),
+        None => run().map(|(transcript, _)| transcript),
     }
 }
 
 /// What extraction came to.
 enum Found {
-    Captions(Box<Transcript>),
+    /// Also says whether it is in the cache.
+    Captions(Box<Transcript>, bool),
     /// The speech is to be transcribed.
     Speech(Box<Pending>),
 }
 
-/// Also says whether the result was saved in `cache`.
+/// Saves in `cache` what it learns of the video and its captions.
 fn fetch(
     video: &Video,
     session: Session,
     languages: &Languages,
     inference: Inference,
     cache: Option<&cache::Video>,
-) -> Result<(Found, bool), Error> {
+) -> Result<Found, Error> {
     let url = video.canonical_url();
     let workdir = temp::Dir::new().map_err(io_error)?;
 
@@ -141,7 +170,8 @@ fn fetch(
         metadata.language.as_deref(),
         languages.audio.as_deref(),
     )?;
-    let read = || {
+    let mut without_text = Vec::new();
+    let mut read = || {
         let plan = select::captions(
             &metadata,
             &audio_tracks,
@@ -151,7 +181,7 @@ fn fetch(
         )?;
         let info = write_info(&workdir, &json)?;
         progress::step("Fetching captions");
-        captions(plan, &info, workdir.path(), &session)
+        captions(plan, &info, workdir.path(), &session, &mut without_text)
     };
     let captions = match inference {
         Inference::Forced => None,
@@ -174,21 +204,30 @@ fn fetch(
             Err(error) => return Err(error),
         },
     };
+    let offer = reuse::Offer::new(&metadata, &audio_tracks, session.captions_withheld.get());
+    // A stream that just ended may not have all its captions yet.
+    let complete = metadata.live_status.as_deref() != Some("post_live");
+    let keep = cache.filter(|_| complete);
+    if let Some(cache) = keep {
+        for (kind, key) in &without_text {
+            cache.save_transcript(*kind, key, None);
+        }
+    }
     let Some(captions) = captions else {
+        // Without it, nothing shows that a cached transcription may answer.
+        let cache = keep.filter(|cache| offer.save(cache)).is_some();
         let pending = Pending {
             session,
             workdir,
             json,
             metadata,
             audio,
+            cache,
         };
-        return Ok((Found::Speech(Box::new(pending)), false));
+        return Ok(Found::Speech(Box::new(pending)));
     };
 
-    let offer = reuse::Offer::new(&metadata, &audio_tracks, session.captions_withheld.get());
     let kind = captions.track.kind;
-    // A stream that just ended may not have all its captions yet.
-    let complete = metadata.live_status.as_deref() != Some("post_live");
     let transcript = Transcript {
         language: Some(captions.language),
         source: captions.source,
@@ -198,13 +237,10 @@ fn fetch(
         raw_segments: captions.raw_segments,
         ..about(video, metadata)
     };
-    let saved = cache.filter(|_| complete).is_some_and(|cache| {
-        for (kind, key) in &captions.without_text {
-            cache.save_transcript(*kind, key, None);
-        }
+    let saved = keep.is_some_and(|cache| {
         cache.save_transcript(kind, &captions.key, Some(&transcript)) && offer.save(cache)
     });
-    Ok((Found::Captions(Box::new(transcript)), saved))
+    Ok(Found::Captions(Box::new(transcript), saved))
 }
 
 /// A transcript of the video with its metadata and no speech yet.
@@ -239,8 +275,6 @@ struct Captions {
     track: Track,
     /// yt-dlp's name for the track.
     key: String,
-    /// The tracks passed over for having no text.
-    without_text: Vec<(TrackKind, String)>,
     language: String,
     source: Source,
     segments: Vec<Segment>,
@@ -248,14 +282,14 @@ struct Captions {
 }
 
 /// The first planned track with text. Only one that has none is passed over,
-/// never a failed download.
+/// never a failed download, and is added to `without_text`.
 fn captions(
     plan: select::Plan,
     info: &Path,
     dir: &Path,
     session: &Session,
+    without_text: &mut Vec<(TrackKind, String)>,
 ) -> Result<Captions, Error> {
-    let mut without_text = Vec::new();
     for candidate in plan.candidates {
         let manual = candidate.track.kind == TrackKind::Manual;
         // A human track that was left out is not an absent one.
@@ -272,7 +306,6 @@ fn captions(
         if !segments.is_empty() {
             return Ok(Captions {
                 key: candidate.key,
-                without_text,
                 track: candidate.track,
                 language: candidate.language,
                 source,
