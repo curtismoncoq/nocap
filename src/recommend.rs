@@ -319,7 +319,7 @@ fn document(recommendation: &Recommendation) -> String {
     format!("{document}\n")
 }
 
-fn readable(recommendation: &Recommendation) -> String {
+pub(crate) fn readable(recommendation: &Recommendation) -> String {
     let languages = &recommendation.languages;
     let mut out = if languages.is_empty() {
         "Languages: none given, using a broad multilingual model\n".to_owned()

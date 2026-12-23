@@ -364,7 +364,7 @@ fn inspection_takes_no_language_choice() {
 }
 
 #[test]
-fn language_choices_and_model_commands_do_not_mix() {
+fn language_choices_and_subcommands_do_not_mix() {
     let sandbox = multilingual();
 
     for flag in ["--lang", "--audio-lang"] {
@@ -374,6 +374,8 @@ fn language_choices_and_model_commands_do_not_mix() {
             &["models", "recommend", flag, "en"],
             &["models", "pull", "cohere-2-nano", flag, "en"],
             &["models", "remove", "cohere-2-nano", flag, "en"],
+            &[flag, "en", "setup"],
+            &["setup", flag, "en"],
         ] {
             let run = sandbox.run(args);
             assert_eq!((run.code, run.stdout.as_str()), (2, ""), "{args:?}");
@@ -383,6 +385,65 @@ fn language_choices_and_model_commands_do_not_mix() {
                 run.stderr
             );
         }
+    }
+    assert!(sandbox.calls().is_empty());
+}
+
+fn configure(sandbox: &Sandbox, toml: &str) {
+    std::fs::create_dir_all(sandbox.path("config/nocap")).unwrap();
+    std::fs::write(sandbox.path("config/nocap/config.toml"), toml).unwrap();
+}
+
+/// They say which models suit, not which captions or audio to read.
+#[test]
+fn configured_languages_never_choose_captions() {
+    for languages in ["['fr']", "['de', 'fr']"] {
+        let sandbox = multilingual();
+        configure(&sandbox, &format!("languages = {languages}\n"));
+
+        assert_eq!(
+            read(&sandbox, &[]),
+            read(&multilingual(), &[]),
+            "{languages}"
+        );
+        assert_eq!(
+            read(&sandbox, &["--lang", "fr"]),
+            expected("fr", "manual_captions", "captions.fr"),
+        );
+    }
+}
+
+#[test]
+fn configured_json_applies_to_language_failures() {
+    let sandbox = multilingual();
+    configure(&sandbox, "[output]\nformat = 'json'\n");
+
+    for args in [["--lang", "ja"], ["--audio-lang", "ja"]] {
+        let (code, error) = failure(&sandbox, &args);
+
+        assert_eq!(code, 3, "{args:?}");
+        assert_eq!(error["code"], "LANGUAGE_UNAVAILABLE", "{args:?}");
+    }
+}
+
+#[test]
+fn a_broken_configuration_does_not_hide_usage_errors() {
+    let sandbox = multilingual();
+    configure(&sandbox, "nonsense");
+
+    for args in [
+        &["--lang"][..],
+        &["--info", "--lang", "en", URL],
+        &["--chapters", "--audio-lang", "en", URL],
+        &["setup", "--lang", "en"],
+    ] {
+        let run = sandbox.run(args);
+        assert_eq!((run.code, run.stdout.as_str()), (2, ""), "{args:?}");
+        assert!(
+            run.stderr.starts_with("error[INVALID_INPUT]: "),
+            "{}",
+            run.stderr
+        );
     }
     assert!(sandbox.calls().is_empty());
 }

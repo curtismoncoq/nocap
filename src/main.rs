@@ -3,11 +3,14 @@ mod cli;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use nocap::{Error, ErrorCode, json, models, output, progress, pull, recommend, remove};
+use nocap::{
+    Error, ErrorCode, config, json, language, models, output, progress, pull, recommend, remove,
+    setup,
+};
 
 fn main() -> ExitCode {
-    let as_json = cli::wants_json();
-    match run() {
+    let mut as_json = cli::wants_json();
+    match run(&mut as_json) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // Nothing useful can be done if stderr itself is gone.
@@ -22,39 +25,42 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<(), Error> {
+fn run(as_json: &mut bool) -> Result<(), Error> {
     let Some(args) = cli::parse()? else {
         return Ok(());
     };
-    if let Some(cli::Command::Models(command)) = args.command {
-        return print(&run_models(command)?);
+    match args.command {
+        Some(cli::Command::Models(command)) => return print(&run_models(command)?),
+        Some(cli::Command::Setup) => return print(&setup::run()?),
+        None => {}
     }
-    if !args.quiet && !args.json {
+    let mut config = config::load()?;
+    args.apply(&mut config);
+    *as_json = config.output.json;
+    if !args.quiet && !*as_json {
         progress::enable();
     }
     let result = if args.info || args.chapters {
-        nocap::inspect(
-            args.input.as_deref().unwrap_or_default(),
-            &args.credentials(),
-        )
-        .map(|info| match (args.info, args.json) {
-            (true, true) => json::info(&info),
-            (true, false) => output::info(&info),
-            (false, true) => json::chapters(&info),
-            (false, false) => output::chapters(&info),
+        nocap::inspect(args.input.as_deref().unwrap_or_default(), &config.auth).map(|info| {
+            match (args.info, *as_json) {
+                (true, true) => json::info(&info),
+                (true, false) => output::info(&info),
+                (false, true) => json::chapters(&info),
+                (false, false) => output::chapters(&info),
+            }
         })
     } else {
         // Clap requires an input when there is no subcommand.
         nocap::retrieve(
             args.input.as_deref().unwrap_or_default(),
-            &args.credentials(),
+            &config.auth,
             &args.languages(),
         )
         .map(|transcript| {
-            if args.json {
+            if *as_json {
                 json::transcript(&transcript, args.raw)
             } else {
-                output::markdown(&transcript, args.raw, args.timestamps)
+                output::markdown(&transcript, args.raw, config.output.timestamps)
             }
         })
     };
@@ -69,7 +75,19 @@ fn run_models(command: cli::Models) -> Result<String, Error> {
             languages,
             preference,
             json,
-        } => recommend::report(&languages, preference, json),
+        } => {
+            let config = config::load()?;
+            let languages = if languages.is_empty() {
+                config.languages
+            } else {
+                // Unknown codes stay, to be reported as uncovered.
+                languages
+                    .into_iter()
+                    .map(|given| language::code(&given).unwrap_or(given))
+                    .collect()
+            };
+            recommend::report(&languages, preference.unwrap_or(config.preference), json)
+        }
         cli::Models::Pull { model, quiet } => {
             let model = models::resolve(&model)?;
             if !quiet {

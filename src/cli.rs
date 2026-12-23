@@ -4,6 +4,7 @@ use clap::error::ErrorKind;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use nocap::config::Config;
 use nocap::recommend::Preference;
 use nocap::youtube::Languages;
 use nocap::{Credentials, Error, ErrorCode};
@@ -29,12 +30,20 @@ pub struct Args {
     pub chapters: bool,
 
     /// Print one JSON document; failures become JSON on stderr
-    #[arg(long)]
+    #[arg(long, overrides_with = "no_json")]
     pub json: bool,
 
+    /// Print Markdown even if the configuration says JSON
+    #[arg(long, overrides_with = "json")]
+    no_json: bool,
+
     /// Show paragraph times in Markdown
-    #[arg(long)]
+    #[arg(long, overrides_with = "no_timestamps")]
     pub timestamps: bool,
+
+    /// Leave out paragraph times even if the configuration asks for them
+    #[arg(long, overrides_with = "timestamps")]
+    no_timestamps: bool,
 
     /// Print the original caption text, without cleanup
     #[arg(long)]
@@ -60,12 +69,18 @@ pub struct Args {
     #[arg(long, value_name = "NAME")]
     cookies_from_browser: Option<String>,
 
+    /// Use no cookies, even if the configuration names some
+    #[arg(long, conflicts_with_all = ["cookies", "cookies_from_browser"])]
+    no_cookies: bool,
+
     #[command(subcommand)]
     pub command: Option<Command>,
 }
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Save your languages and preference by answering questions (optional)
+    Setup,
     /// Speech models for local transcription
     #[command(subcommand)]
     Models(Models),
@@ -85,9 +100,9 @@ pub enum Models {
         #[arg(long, value_delimiter = ',')]
         languages: Vec<String>,
 
-        /// fast, balanced or accurate
-        #[arg(long, default_value = "fast")]
-        preference: Preference,
+        /// fast, balanced or accurate [default: fast]
+        #[arg(long)]
+        preference: Option<Preference>,
 
         /// Print one JSON document; failures become JSON on stderr
         #[arg(long)]
@@ -116,11 +131,20 @@ impl Args {
         }
     }
 
-    pub fn credentials(&self) -> Credentials {
-        match (&self.cookies, &self.cookies_from_browser) {
-            (Some(file), _) => Credentials::CookieFile(file.clone()),
-            (None, Some(browser)) => Credentials::Browser(browser.clone()),
-            (None, None) => Credentials::None,
+    /// Let the flags given override `config`.
+    pub fn apply(&self, config: &mut Config) {
+        if self.json || self.no_json {
+            config.output.json = self.json;
+        }
+        if self.timestamps || self.no_timestamps {
+            config.output.timestamps = self.timestamps;
+        }
+        if let Some(file) = &self.cookies {
+            config.auth = Credentials::CookieFile(file.clone());
+        } else if let Some(browser) = &self.cookies_from_browser {
+            config.auth = Credentials::Browser(browser.clone());
+        } else if self.no_cookies {
+            config.auth = Credentials::None;
         }
     }
 }
