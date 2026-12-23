@@ -3,7 +3,7 @@ mod cli;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use nocap::{Error, ErrorCode, json, models, output, progress};
+use nocap::{Error, ErrorCode, input, json, models, output, progress, section};
 
 fn main() -> ExitCode {
     let as_json = cli::wants_json();
@@ -44,21 +44,31 @@ fn run() -> Result<(), Error> {
             (false, false) => output::chapters(&info),
         })
     } else {
-        // Clap requires an input when there is no subcommand.
-        nocap::retrieve(
-            args.input.as_deref().unwrap_or_default(),
-            &args.credentials(),
-        )
-        .map(|transcript| {
-            if args.json {
-                json::transcript(&transcript, args.raw)
-            } else {
-                output::markdown(&transcript, args.raw, args.timestamps)
-            }
-        })
+        transcript(&args)
     };
     progress::finish();
     print(&result?)
+}
+
+fn transcript(args: &cli::Args) -> Result<String, Error> {
+    // Clap requires an input when there is no subcommand.
+    let input = args.input.as_deref().unwrap_or_default();
+    let selection = args.navigation.selection();
+    selection.check(input::parse(input)?.linked_time)?;
+    let transcript = nocap::retrieve(input, &args.credentials())?;
+
+    let window = selection.window(&transcript.chapters, transcript.linked_time)?;
+    let segments = if args.raw {
+        &transcript.raw_segments
+    } else {
+        &transcript.segments
+    };
+    let section = section::cut(segments, window, selection.max_chars)?;
+    Ok(if args.json {
+        json::transcript(&transcript, &section)
+    } else {
+        output::markdown(&transcript, window, &section, args.raw, args.timestamps)
+    })
 }
 
 fn print(result: &str) -> Result<(), Error> {

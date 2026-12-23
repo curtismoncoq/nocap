@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use crate::Error;
+use crate::section::Section;
 use crate::transcript::{Chapter, Transcript};
 use crate::youtube::{Info, Track};
 
@@ -68,13 +69,8 @@ struct Details<'a> {
     retryable: bool,
 }
 
-/// `raw` selects the original caption text over the cleaned one.
-pub fn transcript(transcript: &Transcript, raw: bool) -> String {
-    let segments = if raw {
-        &transcript.raw_segments
-    } else {
-        &transcript.segments
-    };
+/// The metadata of the whole video and the segments of one section of it.
+pub fn transcript(transcript: &Transcript, section: &Section) -> String {
     line(&Document {
         version: 1,
         kind: "transcript",
@@ -87,10 +83,11 @@ pub fn transcript(transcript: &Transcript, raw: bool) -> String {
         linked_time: transcript.linked_time,
         language: transcript.language.as_deref(),
         source: transcript.source.as_str(),
-        // Captions involve no model; truncation does not exist yet.
+        // Captions involve no model.
         model: None,
         chapters: &transcript.chapters,
-        segments: segments
+        segments: section
+            .segments
             .iter()
             .map(|segment| Segment {
                 start: segment.start,
@@ -98,8 +95,8 @@ pub fn transcript(transcript: &Transcript, raw: bool) -> String {
                 text: &segment.text,
             })
             .collect(),
-        truncated: false,
-        continuation_time: None,
+        truncated: section.truncated,
+        continuation_time: section.continuation_time,
     })
 }
 
