@@ -7,15 +7,23 @@
 //! selected part of the file.
 
 use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::thread;
 
 use super::{Languages, Track, TrackKind, extraction_failed, write_info, yt_dlp};
-use super::{Metadata, about, automatic_tracks, info, original_language, primary, spoken};
+use super::{
+    Metadata, about, automatic_tracks, fetch_metadata, info, io_error, original_language, primary,
+    spoken,
+};
 use crate::access::Session;
 use crate::config::Config;
 use crate::input::Video;
 use crate::section::Selection;
 use crate::transcript::Transcript;
-use crate::{Error, ErrorCode, audio, choose, inference, language, limit, local, progress, temp};
+use crate::{
+    Error, ErrorCode, audio, choose, failure, inference, language, limit, local, progress, temp,
+};
 
 /// Whether audio may or must be transcribed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,28 +171,7 @@ pub(super) fn transcribe(
     let weights = chosen.weights()?;
 
     progress::step("Fetching audio");
-    let info = write_info(&workdir, &json)?;
-    let file = workdir.path().join("audio.media");
-    let args = [
-        OsStr::new("--load-info-json"),
-        info.as_os_str(),
-        OsStr::new("--format"),
-        OsStr::new(&format),
-        // Otherwise a missing fragment is skipped without a word.
-        OsStr::new("--abort-on-unavailable-fragments"),
-        // ffmpeg reads it as it comes.
-        OsStr::new("--fixup"),
-        OsStr::new("never"),
-        OsStr::new("--no-progress"),
-        OsStr::new("--paths"),
-        workdir.path().as_os_str(),
-        OsStr::new("--output"),
-        OsStr::new("audio.media"),
-    ];
-    yt_dlp(&session, args)?;
-    if !file.is_file() {
-        return Err(extraction_failed("yt-dlp did not write the audio"));
-    }
+    let file = download(video, &session, workdir.path(), json, &track, format)?;
     let heard = audio::probe(&file)
         .and_then(|recording| {
             local::hear(&recording, &file, window, &weights, chosen.hint.as_deref())
@@ -204,6 +191,61 @@ pub(super) fn transcribe(
         segments: heard.segments,
         ..transcript
     })
+}
+
+/// The audio of `track`, whose `format` is listed in `json`, as a file in `dir`.
+fn download(
+    video: &Video,
+    session: &Session,
+    dir: &Path,
+    mut json: serde_json::Value,
+    track: &Track,
+    mut format: String,
+) -> Result<PathBuf, Error> {
+    for attempt in 0.. {
+        // A directory each, so that none continues another's partial file.
+        let dir = dir.join(format!("audio-{attempt}"));
+        fs::create_dir(&dir).map_err(io_error)?;
+        let info = write_info(&dir, &json)?;
+        let args = [
+            OsStr::new("--load-info-json"),
+            info.as_os_str(),
+            OsStr::new("--format"),
+            OsStr::new(&format),
+            // Otherwise a missing fragment is skipped without a word.
+            OsStr::new("--abort-on-unavailable-fragments"),
+            // ffmpeg reads it as it comes.
+            OsStr::new("--fixup"),
+            OsStr::new("never"),
+            OsStr::new("--no-progress"),
+            OsStr::new("--paths"),
+            dir.as_os_str(),
+            OsStr::new("--output"),
+            OsStr::new("audio.media"),
+        ];
+        match yt_dlp(session, args) {
+            Ok(_) => {
+                let file = dir.join("audio.media");
+                return if file.is_file() {
+                    Ok(file)
+                } else {
+                    Err(extraction_failed("yt-dlp did not write the audio"))
+                };
+            }
+            Err(error) if !session.audio_refused.get() => return Err(error),
+            Err(_) if attempt == failure::RETRIES => break,
+            Err(_) => {}
+        }
+        thread::sleep(failure::backoff(attempt));
+        (json, _) = fetch_metadata(session, &video.canonical_url())?;
+        format = info::audio_format(&json, track).ok_or_else(no_audio)?;
+        progress::step("Fetching audio");
+    }
+    Err(Error::new(
+        ErrorCode::ExtractionFailed,
+        "YouTube refused the audio download",
+        "Try again in a few minutes. If it keeps failing, update yt-dlp.",
+    ))
 }
 
 fn no_audio() -> Error {

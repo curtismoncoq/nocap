@@ -149,7 +149,7 @@ fn fetch(
             languages.captions.as_deref(),
             session.captions_withheld.get(),
         )?;
-        let info = write_info(&workdir, &json)?;
+        let info = write_info(workdir.path(), &json)?;
         progress::step("Fetching captions");
         captions(plan, &info, workdir.path(), &session)
     };
@@ -229,8 +229,8 @@ fn about(video: &Video, metadata: Metadata) -> Transcript {
 }
 
 /// yt-dlp's metadata on disk, so that later runs need not extract again.
-fn write_info(workdir: &temp::Dir, json: &serde_json::Value) -> Result<PathBuf, Error> {
-    let info = workdir.path().join("info.json");
+fn write_info(dir: &Path, json: &serde_json::Value) -> Result<PathBuf, Error> {
+    let info = dir.join("info.json");
     fs::write(&info, json.to_string()).map_err(io_error)?;
     Ok(info)
 }
@@ -518,7 +518,12 @@ where
         );
         match failure.retry_after {
             Some(delay) => thread::sleep(delay),
-            None => return Err(failure.error),
+            None => {
+                session
+                    .audio_refused
+                    .set(failure::is_audio_refused(&output.stderr));
+                return Err(failure.error);
+            }
         }
     }
     unreachable!("the last attempt returns")
