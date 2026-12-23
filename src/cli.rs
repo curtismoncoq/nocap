@@ -47,6 +47,14 @@ pub enum Models {
         #[arg(long)]
         json: bool,
     },
+    /// Download a model's weights into the Hugging Face Hub cache
+    Pull {
+        /// Model ID or alias, as shown by `nocap models list`
+        model: String,
+        /// Suppress progress; errors are still reported
+        #[arg(long)]
+        quiet: bool,
+    },
 }
 
 /// Whether `--json` was passed, known even when the arguments do not parse.

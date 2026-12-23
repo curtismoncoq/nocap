@@ -178,6 +178,21 @@ fn invalid(message: impl Into<String>) -> Error {
     )
 }
 
+/// The model with this ID or alias.
+pub fn resolve(name: &str) -> Result<Model, Error> {
+    catalog()?
+        .models
+        .into_iter()
+        .find(|model| model.id == name || model.aliases.contains(&name))
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!("unknown model: {name}"),
+                "Run `nocap models list` for the model IDs and aliases.",
+            )
+        })
+}
+
 /// The output of `models list`.
 pub fn list(json: bool) -> Result<String, Error> {
     let mut models = Vec::new();
@@ -251,7 +266,7 @@ fn block(model: &Model, path: &Option<PathBuf>) -> String {
 }
 
 /// Decimal units, as Hugging Face shows them.
-fn size(bytes: u64) -> String {
+pub(crate) fn size(bytes: u64) -> String {
     match bytes {
         1_000_000_000.. => format!("{:.2} GB", bytes as f64 / 1e9),
         1_000_000.. => format!("{:.1} MB", bytes as f64 / 1e6),
