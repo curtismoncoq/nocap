@@ -369,12 +369,13 @@ fn readable(recommendation: &Recommendation) -> String {
         );
     }
     if let Some(used) = recommendation.would_use() {
+        let id = &used.model.id;
         let status = if used.path.is_some() {
-            "installed"
+            "installed".to_owned()
         } else {
-            "needs download"
+            format!("needs download: nocap models pull {id}")
         };
-        let _ = writeln!(out, "\nWould use: {} ({status})", used.model.id);
+        let _ = writeln!(out, "\nWould use: {id} ({status})");
     }
     out
 }

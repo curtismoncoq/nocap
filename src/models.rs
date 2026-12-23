@@ -178,6 +178,21 @@ fn invalid(message: impl Into<String>) -> Error {
     )
 }
 
+/// The model with this ID or alias.
+pub fn resolve(name: &str) -> Result<Model, Error> {
+    catalog()?
+        .models
+        .into_iter()
+        .find(|model| model.id == name || model.aliases.contains(&name))
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!("unknown model: {name}"),
+                "Run `nocap models list` for the model IDs and aliases.",
+            )
+        })
+}
+
 /// The output of `models list`.
 pub fn list(json: bool) -> Result<String, Error> {
     let mut models = Vec::new();

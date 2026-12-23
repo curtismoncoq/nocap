@@ -1,4 +1,5 @@
-//! Finding verified weights in the Hugging Face Hub cache.
+//! The Hugging Face Hub cache: finding verified weights in it, and the rules
+//! for changing it.
 //!
 //! A file counts only if its size and SHA-256 match, whatever it is called,
 //! and only if following its links does not lead out of the cache.
@@ -6,9 +7,9 @@
 //! identity (device, inode, size, modification and change times).
 
 use std::env;
-use std::fs::{self, File, Metadata};
+use std::fs::{self, File, Metadata, TryLockError};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -19,9 +20,7 @@ use crate::{Error, ErrorCode};
 /// The path of `weights` in any snapshot of `repository`, preferring `revision`.
 pub fn find(repository: &str, revision: &str, weights: &Weights) -> Result<Option<PathBuf>, Error> {
     let cache = cache_dir()?;
-    let snapshots = cache
-        .join(format!("models--{}", repository.replace('/', "--")))
-        .join("snapshots");
+    let snapshots = cache.join(repo_folder(repository)).join("snapshots");
     let mut revisions = entries(&snapshots)?;
     revisions.sort_by_key(|path| (!path.ends_with(revision), path.clone()));
 
@@ -37,8 +36,13 @@ pub fn find(repository: &str, revision: &str, weights: &Weights) -> Result<Optio
     Ok(None)
 }
 
+/// The directory the Hub keeps a model repository in.
+pub(crate) fn repo_folder(repository: &str) -> String {
+    format!("models--{}", repository.replace('/', "--"))
+}
+
 /// `HF_HUB_CACHE`, else `HF_HOME/hub`, else the Hub's default.
-fn cache_dir() -> Result<PathBuf, Error> {
+pub(crate) fn cache_dir() -> Result<PathBuf, Error> {
     if let Some(hub) = variable("HF_HUB_CACHE") {
         return Ok(hub);
     }
@@ -77,7 +81,7 @@ fn entries(directory: &Path) -> Result<Vec<PathBuf>, Error> {
     }
 }
 
-fn verified(cache: &Path, path: &Path, weights: &Weights) -> io::Result<bool> {
+pub(crate) fn verified(cache: &Path, path: &Path, weights: &Weights) -> io::Result<bool> {
     // Follows the links, which may pass through the cache's shared blob store;
     // a dangling one is not an installed file.
     let target = match fs::canonicalize(path) {
@@ -111,19 +115,7 @@ fn digest(path: &Path) -> io::Result<String> {
         return Ok(digest.to_owned());
     }
 
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; 1 << 20];
-    loop {
-        match file.read(&mut buffer)? {
-            0 => break,
-            read => hasher.update(&buffer[..read]),
-        }
-    }
-    let digest: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let digest = sha256(&mut file)?;
 
     // Remember it only if the file held still. Failing to remember costs
     // nothing but time, so errors are ignored.
@@ -133,6 +125,95 @@ fn digest(path: &Path) -> io::Result<String> {
         let _ = remember(&records, &record, &format!("{identity}\n{digest}"));
     }
     Ok(digest)
+}
+
+/// The SHA-256 of everything left to read, in lowercase hex.
+pub(crate) fn sha256(file: &mut File) -> io::Result<String> {
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        match file.read(&mut buffer)? {
+            0 => break,
+            read => hasher.update(&buffer[..read]),
+        }
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
+/// The directory `relative` below the canonical `cache`, created if need be.
+/// Fails rather than pass through a link, which could lead out of the cache.
+pub(crate) fn directory(cache: &Path, relative: &Path) -> Result<PathBuf, Error> {
+    let mut path = cache.to_owned();
+    for part in relative.components() {
+        path.push(part);
+        match fs::create_dir(&path) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                return Err(unwritable(&path, &error));
+            }
+            _ => {}
+        }
+        if !real_directory(&path) {
+            return Err(Error::new(
+                ErrorCode::CacheError,
+                format!("{} is not a real directory", path.display()),
+                "nocap does not write or delete through links in the Hugging Face Hub cache.",
+            ));
+        }
+    }
+    Ok(path)
+}
+
+pub(crate) fn real_directory(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+}
+
+/// Open a lock file the way Hub clients do, creating it if missing. It is
+/// never deleted: everyone must lock the same file.
+pub(crate) fn lock_file(path: &Path) -> io::Result<File> {
+    File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+}
+
+/// The lock Hub clients hold while they download the blob `etag`. `waiting`
+/// is called before blocking on another holder; without it, a held lock gives
+/// `None`.
+pub(crate) fn lock_blob(
+    cache: &Path,
+    repo: &str,
+    etag: &str,
+    waiting: Option<fn()>,
+) -> Result<Option<File>, Error> {
+    let path = directory(cache, &Path::new(".locks").join(repo))?.join(format!("{etag}.lock"));
+    let fail = |error: io::Error| unwritable(&path, &error);
+    let file = lock_file(&path).map_err(fail)?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            let Some(waiting) = waiting else {
+                return Ok(None);
+            };
+            waiting();
+            file.lock().map_err(fail)?;
+        }
+        Err(TryLockError::Error(error)) => return Err(fail(error)),
+    }
+    Ok(Some(file))
+}
+
+pub(crate) fn unwritable(path: &Path, error: &io::Error) -> Error {
+    Error::new(
+        ErrorCode::CacheError,
+        format!("cannot write {}: {error}", path.display()),
+        "Check free disk space and the permissions of the Hugging Face Hub cache.",
+    )
 }
 
 fn identity(file: &Metadata) -> String {
@@ -157,7 +238,7 @@ fn remember(directory: &Path, record: &Path, contents: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn unreadable(path: &Path, error: &io::Error) -> Error {
+pub(crate) fn unreadable(path: &Path, error: &io::Error) -> Error {
     Error::new(
         ErrorCode::CacheError,
         format!("cannot read {}: {error}", path.display()),

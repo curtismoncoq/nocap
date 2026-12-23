@@ -196,7 +196,7 @@ Best: cohere-transcribe-2.0-nano (not installed)
 
 Installed alternatives: none
 
-Would use: cohere-transcribe-2.0-nano (needs download)
+Would use: cohere-transcribe-2.0-nano (needs download: nocap models pull cohere-transcribe-2.0-nano)
 "
     );
     assert!(sandbox.calls().is_empty());

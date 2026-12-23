@@ -10,7 +10,9 @@ pub mod json;
 pub mod models;
 pub mod output;
 pub mod progress;
+pub mod pull;
 pub mod recommend;
+pub mod remove;
 pub mod transcript;
 pub mod youtube;
 
