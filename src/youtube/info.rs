@@ -103,13 +103,19 @@ struct Format {
     format_note: Option<String>,
 }
 
+/// The audio tracks in yt-dlp's metadata.
+pub(super) fn offered_audio(json: &serde_json::Value) -> Result<Vec<Track>, Error> {
+    let offered = Offered::deserialize(json)
+        .map_err(|_| super::extraction_failed("yt-dlp returned unreadable metadata"))?;
+    Ok(audio_tracks(offered.formats))
+}
+
 /// Everything about a video that costs one metadata request.
 pub fn inspect(video: &Video, credentials: &Credentials) -> Result<Info, Error> {
     let session = Session::open(credentials)?;
     let url = video.canonical_url();
     let (json, metadata) = fetch_metadata(&session, &url)?;
-    let offered = Offered::deserialize(&json)
-        .map_err(|_| super::extraction_failed("yt-dlp returned unreadable metadata"))?;
+    let audio_tracks = offered_audio(&json)?;
     // A plain run fails when it cannot tell; inspection just does not say.
     let original = original_language(&metadata, &automatic_tracks(&metadata))
         .ok()
@@ -121,7 +127,7 @@ pub fn inspect(video: &Video, credentials: &Credentials) -> Result<Info, Error> 
         language: original.map(str::to_owned),
         caption_tracks: caption_tracks(&metadata, original),
         captions_withheld: session.captions_withheld.get(),
-        audio_tracks: audio_tracks(offered.formats),
+        audio_tracks,
         published: metadata.upload_date.as_deref().and_then(iso_date),
         title: metadata.title,
         channel: metadata.channel.or(metadata.uploader),
@@ -134,7 +140,7 @@ pub fn inspect(video: &Video, credentials: &Credentials) -> Result<Info, Error> 
 /// Human tracks, then original automatic captions, then machine translations.
 /// In the original language, the only automatic track listed is the one a
 /// plain run would read.
-fn caption_tracks(metadata: &Metadata, original: Option<&str>) -> Vec<Track> {
+pub(super) fn caption_tracks(metadata: &Metadata, original: Option<&str>) -> Vec<Track> {
     let track = |code: &str, kind| Track {
         id: Some(code.to_owned()),
         language: Some(code.to_owned()),

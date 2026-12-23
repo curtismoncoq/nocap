@@ -1,5 +1,7 @@
 //! The transcript model and text processing.
 
+use crate::youtube::Track;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segment {
     /// Seconds from the start of the original video.
@@ -47,6 +49,12 @@ pub struct Transcript {
     pub linked_time: Option<u64>,
     pub language: Option<String>,
     pub source: Source,
+    /// The captions read, under the `id` that `--info` prints. `None` when the
+    /// text is not from captions.
+    pub caption_track: Option<Track>,
+    /// The audio whose speech this is: the requested track, or the original.
+    /// `None` when the video does not say which that is.
+    pub audio_track: Option<Track>,
     pub chapters: Vec<Chapter>,
     /// Cleaned text, see [`crate::cleanup`].
     pub segments: Vec<Segment>,

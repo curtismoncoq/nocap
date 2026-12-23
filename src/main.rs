@@ -48,6 +48,7 @@ fn run() -> Result<(), Error> {
         nocap::retrieve(
             args.input.as_deref().unwrap_or_default(),
             &args.credentials(),
+            &args.languages(),
         )
         .map(|transcript| {
             if args.json {
