@@ -67,7 +67,10 @@ fn free(directory: &Path, jobs: NonZeroUsize) -> io::Result<Option<File>> {
         }
         let file = open(&name)?;
         match file.try_lock() {
-            Ok(()) => drop(slot.get_or_insert(file)),
+            // Only the first free one is kept locked.
+            Ok(()) => {
+                slot.get_or_insert(file);
+            }
             Err(TryLockError::WouldBlock) => running += 1,
             Err(TryLockError::Error(error)) => return Err(error),
         }

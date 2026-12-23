@@ -66,6 +66,17 @@ fn identical_requests_download_and_transcribe_once() {
 }
 
 #[test]
+fn an_alias_and_its_id_are_the_same_request() {
+    let sandbox = sandbox(&video());
+    let leader = holding(&sandbox, &["--model", NANO, URL]);
+    let waiter = waiting(&sandbox, &["--model", "cohere-2-nano", URL], SAME);
+    release(&sandbox);
+
+    assert_eq!((leader.finish().code, waiter.finish().code), (0, 0));
+    assert_eq!(inferences(&sandbox), 1);
+}
+
+#[test]
 fn identical_requests_for_a_cached_file_transcribe_once() {
     let sandbox = sandbox(&video());
     configure(&sandbox, OPT_IN);

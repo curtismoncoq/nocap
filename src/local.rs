@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 
 use crate::cache::{self, Reuse};
 use crate::config::Config;
+use crate::models;
 use crate::section::Window;
 use crate::transcript::{Segment, Source, Transcript};
 use crate::transcriptions::{self, File, Wanted};
@@ -66,10 +67,12 @@ pub fn transcribe(path: &Path, request: &Request, config: &Config) -> Result<Tra
         Some(transcript)
     };
     let window = format!("{} {}", request.window.start, request.window.end);
+    // An alias is the same work as the ID it stands for.
+    let model = request.model.and_then(|name| models::resolve(name).ok());
     cache.share(
         &[
             Some(&identity),
-            request.model,
+            model.as_ref().map(|model| model.id.as_str()),
             request.language,
             Some(&window),
         ],

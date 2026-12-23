@@ -23,7 +23,7 @@ use crate::cleanup::{self, Cue};
 use crate::failure::{self, extraction_failed};
 use crate::input::Video;
 use crate::transcript::{Segment, Source, Transcript};
-use crate::{Error, ErrorCode, progress, temp};
+use crate::{Error, ErrorCode, models, progress, temp};
 pub use info::{Info, Track, TrackKind, inspect};
 pub use select::Languages;
 use speech::Pending;
@@ -126,6 +126,8 @@ pub fn retrieve(
             }
         }
     };
+    // An alias is the same work as the ID it stands for.
+    let model = options.model.and_then(|name| models::resolve(name).ok());
     // A request that may transcribe also takes turns with identical ones as a
     // whole, so that they download and transcribe once.
     match cache.filter(|_| options.inference != Inference::Forbidden) {
@@ -133,7 +135,7 @@ pub fn retrieve(
             &[
                 languages.captions.as_deref(),
                 languages.audio.as_deref(),
-                options.model,
+                model.as_ref().map(|model| model.id.as_str()),
                 Some(&speech::part(video, options)),
             ],
             refresh,
