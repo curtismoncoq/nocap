@@ -1,0 +1,11 @@
+{
+  "id": "dQw4w9WgXcQ",
+  "title": "Red Light",
+  "language": "en",
+  "automatic_captions": {
+    "de": [{"ext": "json3", "url": "https://example.invalid/timedtext?lang=en&tlang=de"}],
+    "en": [{"ext": "json3", "url": "https://example.invalid/timedtext?lang=en"}],
+    "en-orig": [{"ext": "json3", "url": "https://example.invalid/timedtext?lang=en"}],
+    "fr": [{"ext": "json3", "url": "https://example.invalid/timedtext?lang=en&tlang=fr"}]
+  }
+}

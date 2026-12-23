@@ -5,7 +5,7 @@ use std::fmt::Write;
 use crate::Error;
 use crate::transcript::{Transcript, paragraphs};
 
-pub fn markdown(transcript: &Transcript, timestamps: bool) -> String {
+pub fn markdown(transcript: &Transcript, raw: bool, timestamps: bool) -> String {
     let mut out = String::new();
     let title = transcript.title.as_deref().unwrap_or(&transcript.video_id);
     let _ = writeln!(out, "# {}\n", one_line(title));
@@ -26,14 +26,28 @@ pub fn markdown(transcript: &Transcript, timestamps: bool) -> String {
     }
 
     let _ = writeln!(out, "\n## Transcript");
-    for paragraph in paragraphs(&transcript.segments) {
-        let text = one_line(&paragraph.text);
+    let timed = |start: f64, text: String| {
         if timestamps {
-            let _ = writeln!(out, "\n[{}] {text}", clock(paragraph.start as u64));
+            format!("[{}] {text}", clock(start as u64))
         } else {
-            let _ = writeln!(out, "\n{text}");
+            text
         }
-    }
+    };
+    let text = if raw {
+        let segments: Vec<String> = transcript
+            .raw_segments
+            .iter()
+            .map(|segment| timed(segment.start, printable(&segment.text)))
+            .collect();
+        segments.join("\n")
+    } else {
+        let paragraphs: Vec<String> = paragraphs(&transcript.segments)
+            .into_iter()
+            .map(|paragraph| timed(paragraph.start, one_line(&paragraph.text)))
+            .collect();
+        paragraphs.join("\n\n")
+    };
+    let _ = writeln!(out, "\n{text}");
     out
 }
 
@@ -54,6 +68,13 @@ fn one_line(text: &str) -> String {
         .map(|word| word.chars().filter(|c| !c.is_control()).collect())
         .collect();
     words.join(" ")
+}
+
+/// Original text keeps its spacing and lines, but no terminal escapes.
+fn printable(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect()
 }
 
 fn clock(seconds: u64) -> String {

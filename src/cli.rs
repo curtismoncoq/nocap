@@ -24,6 +24,10 @@ pub struct Args {
     #[arg(long)]
     pub timestamps: bool,
 
+    /// Print the original caption text, without cleanup
+    #[arg(long)]
+    pub raw: bool,
+
     /// Suppress progress; errors are still reported
     #[arg(long)]
     pub quiet: bool,

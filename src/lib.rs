@@ -1,5 +1,6 @@
 //! Core of nocap. Nothing here depends on argument parsing.
 
+pub mod cleanup;
 pub mod error;
 pub mod hub;
 pub mod input;

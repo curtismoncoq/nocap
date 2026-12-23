@@ -37,9 +37,9 @@ fn run() -> Result<(), Error> {
     progress::finish();
     let transcript = transcript?;
     print(&if args.json {
-        json::transcript(&transcript)
+        json::transcript(&transcript, args.raw)
     } else {
-        output::markdown(&transcript, args.timestamps)
+        output::markdown(&transcript, args.raw, args.timestamps)
     })
 }
 

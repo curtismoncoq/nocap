@@ -52,7 +52,13 @@ struct Details<'a> {
     retryable: bool,
 }
 
-pub fn transcript(transcript: &Transcript) -> String {
+/// `raw` selects the original caption text over the cleaned one.
+pub fn transcript(transcript: &Transcript, raw: bool) -> String {
+    let segments = if raw {
+        &transcript.raw_segments
+    } else {
+        &transcript.segments
+    };
     line(&Document {
         version: 1,
         kind: "transcript",
@@ -68,8 +74,7 @@ pub fn transcript(transcript: &Transcript) -> String {
         // Captions involve no model; chapters and truncation do not exist yet.
         model: None,
         chapters: &[],
-        segments: transcript
-            .segments
+        segments: segments
             .iter()
             .map(|segment| Segment {
                 start: segment.start,

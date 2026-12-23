@@ -1,4 +1,4 @@
-//! Retrieving a YouTube transcript from human captions.
+//! Retrieving a YouTube transcript.
 
 mod support;
 
@@ -70,7 +70,7 @@ fn omits_unknown_metadata_and_finds_the_original_language_from_automatic_caption
     let sandbox = Sandbox::with_fixture("talk");
     sandbox.fake(
         "info.json",
-        r#"{"subtitles": {"de": [], "en-GB": []}, "automatic_captions": {"en-orig": []}}"#,
+        r#"{"subtitles": {"de": [], "en-GB": []}, "automatic_captions": {"en-orig": [{"ext": "json3"}]}}"#,
     );
     std::fs::rename(
         sandbox.path("fake/captions.en.json3"),
@@ -118,7 +118,7 @@ fn assert_failure(sandbox: &Sandbox, args: &[&str], code: i32, error: &str) {
 }
 
 #[test]
-fn fails_when_there_are_no_human_captions() {
+fn fails_when_there_are_no_usable_captions() {
     let sandbox = Sandbox::with_fixture("talk");
     for info in [
         r#"{"language": "en"}"#,
@@ -135,6 +135,7 @@ fn fails_when_there_are_no_human_captions() {
 fn fails_when_the_caption_track_has_no_text() {
     let sandbox = Sandbox::with_fixture("talk");
     sandbox.fake("captions.en.json3", r#"{"events": []}"#);
+    sandbox.fake("auto.en-orig.json3", r#"{"events": []}"#);
 
     assert_failure(&sandbox, &[URL], 3, "NO_CAPTIONS");
 }

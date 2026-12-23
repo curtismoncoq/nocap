@@ -1,0 +1,12 @@
+{
+  "wireMagic": "pb3",
+  "events": [
+    {"tStartMs": 0, "dDurationMs": 60000, "id": 1, "wpWinPosId": 1, "wsWinStyleId": 1},
+    {"tStartMs": 80, "dDurationMs": 4320, "wWinId": 1, "segs": [{"utf8": "no", "acAsrConf": 255}, {"utf8": " no", "tOffsetMs": 240, "acAsrConf": 255}, {"utf8": " no", "tOffsetMs": 500, "acAsrConf": 255}]},
+    {"tStartMs": 1550, "dDurationMs": 2850, "wWinId": 1, "aAppend": 1, "segs": [{"utf8": "\n"}]},
+    {"tStartMs": 1560, "dDurationMs": 4719, "wWinId": 1, "segs": [{"utf8": "no", "acAsrConf": 255}, {"utf8": " no", "tOffsetMs": 319, "acAsrConf": 255}]},
+    {"tStartMs": 2550, "dDurationMs": 3729, "wWinId": 1, "aAppend": 1, "segs": [{"utf8": "\n"}]},
+    {"tStartMs": 2560, "dDurationMs": 5000, "wWinId": 1, "segs": [{"utf8": "no", "acAsrConf": 255}, {"utf8": " no", "tOffsetMs": 300, "acAsrConf": 255}]},
+    {"tStartMs": 9000, "dDurationMs": 3000, "wWinId": 1, "segs": [{"utf8": "green", "acAsrConf": 255}, {"utf8": " light", "tOffsetMs": 320, "acAsrConf": 255}]}
+  ]
+}

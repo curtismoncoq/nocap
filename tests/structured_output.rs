@@ -15,7 +15,7 @@ const DOCUMENT: &str = concat!(
     r#""model":null,"chapters":[],"segments":["#,
     r#"{"start":0.0,"end":2.5,"text":"The moon pulls on the ocean,"},"#,
     r#"{"start":2.5,"end":5.5,"text":"and the sun helps a little."},"#,
-    r#"{"start":6.0,"end":8.0,"text":"That is why\ntides rise twice a day."}],"#,
+    r#"{"start":6.0,"end":8.0,"text":"That is why tides rise twice a day."}],"#,
     r#""truncated":false,"continuation_time":null}"#,
     "\n"
 );
@@ -129,6 +129,7 @@ fn quiet_suppresses_progress_but_not_errors() {
     assert_eq!(sandbox.run(&["--quiet", URL]).stderr, "");
 
     sandbox.fake("captions.en.json3", r#"{"events": []}"#);
+    sandbox.fake("auto.en-orig.json3", r#"{"events": []}"#);
     let run = sandbox.run(&["--quiet", URL]);
 
     assert_eq!(run.code, 3);
