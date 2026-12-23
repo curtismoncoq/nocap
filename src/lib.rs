@@ -6,6 +6,7 @@ pub mod cache;
 pub mod choose;
 pub mod cleanup;
 pub mod config;
+pub mod doctor;
 pub mod error;
 mod failure;
 pub mod hub;

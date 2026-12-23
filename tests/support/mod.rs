@@ -89,6 +89,8 @@ impl Sandbox {
             .env("NOCAP_FAKE_DIR", self.path("fake"))
             // No test may reach the real Hub; a stub overrides this.
             .env("NOCAP_TEST_HUB", "http://127.0.0.1:9")
+            // Nor the real YouTube, for `doctor --network`.
+            .env("NOCAP_TEST_YOUTUBE", "http://127.0.0.1:9")
             // Retry backoff without real waiting.
             .env("NOCAP_TEST_RETRY_UNIT_MS", "1");
         // Background jobs of a script and `nohup` ignore these, and children

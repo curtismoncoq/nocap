@@ -8,7 +8,7 @@ use nocap::section::{self, Section, Selection};
 use nocap::transcript::Source;
 use nocap::youtube::{self, Inference, Languages};
 use nocap::{
-    Error, ErrorCode, config, input, json, language, local, models, output, progress, pull,
+    Error, ErrorCode, config, doctor, input, json, language, local, models, output, progress, pull,
     recommend, remove, setup, storage,
 };
 
@@ -40,6 +40,11 @@ fn run(as_json: &mut bool) -> Result<(), Error> {
             return print(&storage::list(json)?);
         }
         Some(cli::Command::Cache(cli::Cache::Clear)) => return print(&storage::clear()?),
+        Some(cli::Command::Doctor { json, network }) => {
+            let report = doctor::run(network);
+            print(&report.render(json))?;
+            return report.failure().map_or(Ok(()), Err);
+        }
         None => {}
     }
     let mut config = config::load()?;

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Substitute for any external tool asked for its version, named by the link to it.
+# Records each run in $NOCAP_FAKE_DIR/tools.
+name=${0##*/}
+printf '%s %s\n' "$name" "$*" >>"$NOCAP_FAKE_DIR/tools"
+case $name in
+    yt-dlp) echo 2026.12.12 ;;
+    deno) echo 'deno 2.6.1 (stable, release, x86_64)' ;;
+    *) echo "$name version 8.0 Copyright" ;;
+esac
