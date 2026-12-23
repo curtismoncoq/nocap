@@ -4,6 +4,7 @@
 #   calls/<n>/argv        NUL-separated arguments of the nth invocation
 #   info.json             printed for a metadata request
 #   captions.<lang>.json3 copied into --paths for a subtitle request
+#   auto.<lang>.json3     the same for an automatic caption request
 #   stderr, exit          optional: fail with this message and status
 PATH=/usr/bin:/bin
 dir=$NOCAP_FAKE_DIR
@@ -16,19 +17,20 @@ printf '%s\0' "$@" >"$dir/calls/$n/argv"
 [ -f "$dir/stderr" ] && cat "$dir/stderr" >&2
 [ -f "$dir/exit" ] && exit "$(cat "$dir/exit")"
 
-paths= lang= load= previous=
+paths= lang= load= previous= name=captions
 for arg in "$@"; do
     case $previous in
         --paths) paths=$arg ;;
         --sub-langs) lang=$arg ;;
         --load-info-json) load=$arg ;;
     esac
+    [ "$arg" = --write-auto-subs ] && name=auto
     previous=$arg
 done
 
 if [ -z "$load" ]; then
     exec cat "$dir/info.json"
 fi
-if [ -f "$dir/captions.$lang.json3" ]; then
-    cp "$dir/captions.$lang.json3" "$paths/captions.$lang.json3"
+if [ -f "$dir/$name.$lang.json3" ]; then
+    cp "$dir/$name.$lang.json3" "$paths/$name.$lang.json3"
 fi

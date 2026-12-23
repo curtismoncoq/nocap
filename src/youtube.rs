@@ -4,11 +4,14 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
+use url::Url;
 
+use crate::cleanup::{self, Cue};
 use crate::input::Video;
 use crate::transcript::{Segment, Source, Transcript};
 use crate::{Error, ErrorCode};
@@ -33,7 +36,12 @@ struct Metadata {
     language: Option<String>,
     live_status: Option<String>,
     subtitles: Option<BTreeMap<String, IgnoredAny>>,
-    automatic_captions: Option<BTreeMap<String, IgnoredAny>>,
+    automatic_captions: Option<BTreeMap<String, Vec<Format>>>,
+}
+
+#[derive(Deserialize)]
+struct Format {
+    url: Option<String>,
 }
 
 pub fn retrieve(video: &Video) -> Result<Transcript, Error> {
@@ -54,29 +62,9 @@ pub fn retrieve(video: &Video) -> Result<Transcript, Error> {
         ));
     }
 
-    let language = human_track(&metadata)?;
     let info = workdir.path().join("info.json");
     fs::write(&info, &json).map_err(io_error)?;
-    yt_dlp([
-        OsStr::new("--load-info-json"),
-        info.as_os_str(),
-        OsStr::new("--skip-download"),
-        OsStr::new("--write-subs"),
-        OsStr::new("--sub-langs"),
-        OsStr::new(&language),
-        OsStr::new("--sub-format"),
-        OsStr::new("json3"),
-        OsStr::new("--paths"),
-        workdir.path().as_os_str(),
-        OsStr::new("--output"),
-        OsStr::new("captions.%(ext)s"),
-    ])?;
-    let captions = fs::read(workdir.path().join(format!("captions.{language}.json3")))
-        .map_err(|_| extraction_failed("yt-dlp did not write the caption track"))?;
-    let segments = parse_json3(&captions)?;
-    if segments.is_empty() {
-        return Err(no_captions());
-    }
+    let captions = captions(&metadata, &info, workdir.path())?;
 
     Ok(Transcript {
         video_id: video.id.clone(),
@@ -86,59 +74,178 @@ pub fn retrieve(video: &Video) -> Result<Transcript, Error> {
         published: metadata.upload_date.as_deref().and_then(iso_date),
         duration: metadata.duration,
         linked_time: video.linked_time,
-        language: Some(language),
-        source: Source::ManualCaptions,
-        segments,
+        language: Some(captions.language),
+        source: captions.source,
+        segments: captions.segments,
+        raw_segments: captions.raw_segments,
     })
 }
 
+struct Captions {
+    language: String,
+    source: Source,
+    segments: Vec<Segment>,
+    raw_segments: Vec<Segment>,
+}
+
+/// The original-language human captions, or else the automatic ones. Only a
+/// track that is absent or has no text is passed over, never a failed download.
+fn captions(metadata: &Metadata, info: &Path, dir: &Path) -> Result<Captions, Error> {
+    let automatic = automatic_tracks(metadata);
+    let original = original_language(metadata, &automatic)?;
+
+    match human_track(metadata, original) {
+        Ok(code) => {
+            let cues = download(info, dir, &code, Source::ManualCaptions)?;
+            let segments = cleanup::normalize(&cues, false);
+            if !segments.is_empty() {
+                return Ok(Captions {
+                    language: code,
+                    source: Source::ManualCaptions,
+                    segments,
+                    raw_segments: cues.into_iter().map(|cue| cue.segment).collect(),
+                });
+            }
+        }
+        Err(error) if error.code == ErrorCode::NoCaptions => {}
+        Err(error) => return Err(error),
+    }
+
+    let track = original
+        .and_then(|original| automatic_track(&automatic, original))
+        .ok_or_else(no_captions)?;
+    let cues = download(info, dir, track, Source::AutomaticCaptions)?;
+    let segments = cleanup::normalize(&cues, true);
+    if segments.is_empty() {
+        return Err(no_captions());
+    }
+    Ok(Captions {
+        language: spoken(track).to_owned(),
+        source: Source::AutomaticCaptions,
+        segments,
+        raw_segments: cues.into_iter().map(|cue| cue.segment).collect(),
+    })
+}
+
+fn download(info: &Path, dir: &Path, track: &str, source: Source) -> Result<Vec<Cue>, Error> {
+    // Separate names, so an empty human file cannot pass for the automatic one.
+    let (flag, name) = match source {
+        Source::AutomaticCaptions => ("--write-auto-subs", "auto"),
+        _ => ("--write-subs", "captions"),
+    };
+    let template = format!("{name}.%(ext)s");
+    yt_dlp([
+        OsStr::new("--load-info-json"),
+        info.as_os_str(),
+        OsStr::new("--skip-download"),
+        OsStr::new(flag),
+        OsStr::new("--sub-langs"),
+        OsStr::new(track),
+        OsStr::new("--sub-format"),
+        OsStr::new("json3"),
+        OsStr::new("--paths"),
+        dir.as_os_str(),
+        OsStr::new("--output"),
+        OsStr::new(&template),
+    ])?;
+    let captions = fs::read(dir.join(format!("{name}.{track}.json3")))
+        .map_err(|_| extraction_failed("yt-dlp did not write the caption track"))?;
+    parse_json3(&captions)
+}
+
+/// Codes end up in a yt-dlp pattern and a file name.
+fn safe(code: &str) -> bool {
+    code != "live_chat"
+        && !code.starts_with('-')
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Automatic tracks holding recognised speech rather than a machine
+/// translation: yt-dlp labels them `<code>-orig`, or their links ask for none.
+fn automatic_tracks(metadata: &Metadata) -> Vec<&str> {
+    let untranslated = |format: &Format| {
+        let url = format.url.as_deref().and_then(|url| Url::parse(url).ok());
+        url.is_some_and(|url| url.query_pairs().all(|(key, _)| key != "tlang"))
+    };
+    metadata
+        .automatic_captions
+        .iter()
+        .flatten()
+        .filter(|(code, formats)| {
+            safe(code)
+                && (code.ends_with("-orig")
+                    || !formats.is_empty() && formats.iter().all(untranslated))
+        })
+        .map(|(code, _)| code.as_str())
+        .collect()
+}
+
+/// The language of an automatic track.
+fn spoken(code: &str) -> &str {
+    code.strip_suffix("-orig").unwrap_or(code)
+}
+
+fn primary(code: &str) -> String {
+    code.split(['-', '_'])
+        .next()
+        .unwrap_or(code)
+        .to_ascii_lowercase()
+}
+
+/// From the metadata, or else the one language speech was recognised in.
+fn original_language<'a>(
+    metadata: &'a Metadata,
+    automatic: &[&'a str],
+) -> Result<Option<&'a str>, Error> {
+    if let Some(language) = metadata.language.as_deref() {
+        return Ok(Some(language));
+    }
+    let Some(first) = automatic.first().map(|code| spoken(code)) else {
+        return Ok(None);
+    };
+    if automatic
+        .iter()
+        .any(|code| primary(spoken(code)) != primary(first))
+    {
+        return Err(ambiguous(automatic));
+    }
+    Ok(Some(first))
+}
+
+/// The closest match to the original language, preferring the labelled track.
+fn automatic_track<'a>(automatic: &[&'a str], original: &str) -> Option<&'a str> {
+    automatic
+        .iter()
+        .copied()
+        .filter(|code| primary(spoken(code)) == primary(original))
+        .max_by_key(|code| {
+            (
+                spoken(code).eq_ignore_ascii_case(original),
+                code.ends_with("-orig"),
+            )
+        })
+}
+
 /// The human caption track in the video's original language.
-fn human_track(metadata: &Metadata) -> Result<String, Error> {
+fn human_track(metadata: &Metadata, original: Option<&str>) -> Result<String, Error> {
     let tracks: Vec<&str> = metadata
         .subtitles
         .iter()
         .flat_map(BTreeMap::keys)
         .map(String::as_str)
-        // Codes end up in a yt-dlp pattern and a file name.
-        .filter(|code| {
-            *code != "live_chat"
-                && !code.starts_with('-')
-                && code
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        })
+        .filter(|code| safe(code))
         .collect();
-
-    // yt-dlp labels the original automatic track `<code>-orig`.
-    let original = metadata.language.as_deref().or_else(|| {
-        metadata
-            .automatic_captions
-            .iter()
-            .flat_map(BTreeMap::keys)
-            .find_map(|code| code.strip_suffix("-orig"))
-    });
 
     let Some(original) = original else {
         return match tracks[..] {
             [] => Err(no_captions()),
             [only] => Ok(only.to_owned()),
-            _ => Err(Error::new(
-                ErrorCode::LanguageUnavailable,
-                format!(
-                    "cannot tell which caption track is the original language: {}",
-                    tracks.join(", ")
-                ),
-                "Choosing a caption language is not supported yet.",
-            )),
+            _ => Err(ambiguous(&tracks)),
         };
     };
 
-    let primary = |code: &str| {
-        code.split(['-', '_'])
-            .next()
-            .unwrap_or(code)
-            .to_ascii_lowercase()
-    };
     tracks
         .iter()
         .find(|code| code.eq_ignore_ascii_case(original))
@@ -149,6 +256,17 @@ fn human_track(metadata: &Metadata) -> Result<String, Error> {
         })
         .map(|code| (*code).to_owned())
         .ok_or_else(no_captions)
+}
+
+fn ambiguous(tracks: &[&str]) -> Error {
+    Error::new(
+        ErrorCode::LanguageUnavailable,
+        format!(
+            "cannot tell which caption track is the original language: {}",
+            tracks.join(", ")
+        ),
+        "Choosing a caption language is not supported yet.",
+    )
 }
 
 /// Run yt-dlp with isolated settings, without a shell, and return its stdout.
@@ -178,10 +296,12 @@ where
 }
 
 /// YouTube's `json3` caption format.
-fn parse_json3(bytes: &[u8]) -> Result<Vec<Segment>, Error> {
+fn parse_json3(bytes: &[u8]) -> Result<Vec<Cue>, Error> {
     #[derive(Deserialize)]
-    struct Captions {
-        events: Vec<Event>,
+    #[serde(rename_all = "camelCase")]
+    struct Json3 {
+        wire_magic: Option<String>,
+        events: Option<Vec<Event>>,
     }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -194,23 +314,43 @@ fn parse_json3(bytes: &[u8]) -> Result<Vec<Segment>, Error> {
         segs: Vec<Piece>,
     }
     #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct Piece {
         #[serde(default)]
         utf8: String,
+        t_offset_ms: Option<u64>,
+        ac_asr_conf: Option<IgnoredAny>,
     }
 
-    let captions: Captions = serde_json::from_slice(bytes)
-        .map_err(|_| extraction_failed("the caption track is unreadable"))?;
-    Ok(captions
-        .events
+    let unreadable = || extraction_failed("the caption track is unreadable");
+    let json3: Json3 = serde_json::from_slice(bytes).map_err(|_| unreadable())?;
+    let events = match json3.events {
+        Some(events) => events,
+        // An empty list is left out, but only of a real caption document.
+        None if json3.wire_magic.is_some() => Vec::new(),
+        None => return Err(unreadable()),
+    };
+    Ok(events
         .into_iter()
         .filter_map(|event| {
-            let text: String = event.segs.into_iter().map(|piece| piece.utf8).collect();
             let start = event.t_start_ms as f64 / 1000.0;
-            (!text.trim().is_empty()).then(|| Segment {
-                start,
-                end: start + event.d_duration_ms as f64 / 1000.0,
-                text,
+            let word_timed = event
+                .segs
+                .iter()
+                .any(|piece| piece.t_offset_ms.is_some() || piece.ac_asr_conf.is_some());
+            let offset = event
+                .segs
+                .iter()
+                .filter_map(|piece| piece.t_offset_ms)
+                .max();
+            let text: String = event.segs.into_iter().map(|piece| piece.utf8).collect();
+            (!text.trim().is_empty()).then(|| Cue {
+                segment: Segment {
+                    start,
+                    end: start + event.d_duration_ms as f64 / 1000.0,
+                    text,
+                },
+                last_word: word_timed.then(|| start + offset.unwrap_or(0) as f64 / 1000.0),
             })
         })
         .collect())
@@ -225,8 +365,8 @@ fn iso_date(date: &str) -> Option<String> {
 fn no_captions() -> Error {
     Error::new(
         ErrorCode::NoCaptions,
-        "this video has no usable human captions in its original language",
-        "Automatic captions and local transcription are not supported yet.",
+        "this video has no usable captions in its original language",
+        "Local transcription is not supported yet.",
     )
 }
 

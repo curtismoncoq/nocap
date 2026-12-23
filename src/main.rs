@@ -21,7 +21,7 @@ fn run() -> Result<(), Error> {
         return Ok(());
     };
     let transcript = nocap::retrieve(&args.input)?;
-    print(&output::markdown(&transcript))
+    print(&output::markdown(&transcript, args.raw))
 }
 
 fn print(result: &str) -> Result<(), Error> {

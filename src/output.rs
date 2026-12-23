@@ -3,9 +3,9 @@
 use std::fmt::Write;
 
 use crate::Error;
-use crate::transcript::Transcript;
+use crate::transcript::{Transcript, paragraphs};
 
-pub fn markdown(transcript: &Transcript) -> String {
+pub fn markdown(transcript: &Transcript, raw: bool) -> String {
     let mut out = String::new();
     let title = transcript.title.as_deref().unwrap_or(&transcript.video_id);
     let _ = writeln!(out, "# {}\n", one_line(title));
@@ -25,12 +25,21 @@ pub fn markdown(transcript: &Transcript) -> String {
         }
     }
 
-    let text: Vec<String> = transcript
-        .segments
-        .iter()
-        .map(|segment| one_line(&segment.text))
-        .collect();
-    let _ = writeln!(out, "\n## Transcript\n\n{}", text.join(" "));
+    let text = if raw {
+        let segments: Vec<String> = transcript
+            .raw_segments
+            .iter()
+            .map(|segment| printable(&segment.text))
+            .collect();
+        segments.join("\n")
+    } else {
+        let paragraphs: Vec<String> = paragraphs(&transcript.segments)
+            .iter()
+            .map(|paragraph| one_line(&paragraph.text))
+            .collect();
+        paragraphs.join("\n\n")
+    };
+    let _ = writeln!(out, "\n## Transcript\n\n{text}");
     out
 }
 
@@ -51,6 +60,13 @@ fn one_line(text: &str) -> String {
         .map(|word| word.chars().filter(|c| !c.is_control()).collect())
         .collect();
     words.join(" ")
+}
+
+/// Original text keeps its spacing and lines, but no terminal escapes.
+fn printable(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect()
 }
 
 fn clock(seconds: u64) -> String {

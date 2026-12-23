@@ -10,6 +10,9 @@ use nocap::{Error, ErrorCode};
 pub struct Args {
     /// YouTube link (in quotes) or video ID; put `--` before an ID starting with `-`
     pub input: String,
+    /// Print the original caption text, without cleanup
+    #[arg(long)]
+    pub raw: bool,
 }
 
 /// `Ok(None)` when help or version was requested and has been printed.
