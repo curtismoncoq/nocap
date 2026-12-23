@@ -118,11 +118,10 @@ impl<'a> Remote<'a> {
         let test_hub = std::env::var("NOCAP_TEST_HUB").ok();
         #[cfg(not(debug_assertions))]
         let test_hub: Option<String> = None;
-        let backoff = match test_hub {
-            Some(_) => Duration::from_millis(1),
-            None => Duration::from_secs(1),
+        let (endpoint, backoff) = match test_hub {
+            Some(stub) => (stub, Duration::from_millis(1)),
+            None => (HUB.to_owned(), Duration::from_secs(1)),
         };
-        let endpoint = test_hub.unwrap_or_else(|| HUB.to_owned());
 
         // No limit on the whole transfer, only on silence.
         let agent = Agent::config_builder()
