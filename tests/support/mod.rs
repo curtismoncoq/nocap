@@ -3,7 +3,7 @@
 #![allow(dead_code)] // Each test file uses a different subset.
 
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -123,14 +123,22 @@ impl Sandbox {
             .stdout(std::process::Stdio::null())
             .stderr(terminal.try_clone().unwrap());
         let mut child = command.spawn().unwrap();
-        // macOS discards unread output once the terminal side is closed, so
-        // keep it open here until the child has exited. The output is far
-        // smaller than the terminal's buffer.
         assert!(child.wait().unwrap().success());
-        drop((command, terminal));
+        // macOS discards unread output once the terminal side is closed, so
+        // read while it is still open, up to a marker written after the child
+        // has exited. The output is far smaller than the terminal's buffer.
+        const END: &[u8] = b"<end>";
+        let mut terminal = fs::File::from(terminal);
+        terminal.write_all(END).unwrap();
+        let mut controller = fs::File::from(controller);
         let mut received = Vec::new();
-        // Linux reports the closed terminal as an error after the last byte.
-        let _ = fs::File::from(controller).read_to_end(&mut received);
+        while !received.ends_with(END) {
+            let mut buffer = [0; 1024];
+            let count = controller.read(&mut buffer).unwrap();
+            assert_ne!(count, 0, "the terminal closed early");
+            received.extend_from_slice(&buffer[..count]);
+        }
+        received.truncate(received.len() - END.len());
         String::from_utf8(received).unwrap()
     }
 
