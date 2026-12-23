@@ -183,7 +183,7 @@ pub fn error(error: &Error) -> String {
 
 /// Metadata and captions are untrusted: collapse whitespace so they cannot
 /// forge lines of output, and drop control characters such as terminal escapes.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     let words: Vec<String> = text
         .split_whitespace()
         .map(|word| word.chars().filter(|c| !c.is_control()).collect())

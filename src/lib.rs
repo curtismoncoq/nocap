@@ -20,6 +20,7 @@ pub mod recommend;
 pub mod remove;
 pub mod section;
 pub mod setup;
+pub mod storage;
 pub mod temp;
 pub mod transcript;
 pub mod youtube;

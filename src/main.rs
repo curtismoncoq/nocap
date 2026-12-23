@@ -8,7 +8,7 @@ use nocap::section::{self, Selection};
 use nocap::youtube::Languages;
 use nocap::{
     Error, ErrorCode, config, input, json, language, local, models, output, progress, pull,
-    recommend, remove, setup,
+    recommend, remove, setup, storage,
 };
 
 fn main() -> ExitCode {
@@ -35,6 +35,10 @@ fn run(as_json: &mut bool) -> Result<(), Error> {
     match args.command {
         Some(cli::Command::Models(command)) => return print(&run_models(command)?),
         Some(cli::Command::Setup) => return print(&setup::run()?),
+        Some(cli::Command::Cache(cli::Cache::List { json })) => {
+            return print(&storage::list(json)?);
+        }
+        Some(cli::Command::Cache(cli::Cache::Clear)) => return print(&storage::clear()?),
         None => {}
     }
     let mut config = config::load()?;

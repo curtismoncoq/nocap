@@ -137,6 +137,21 @@ pub enum Command {
     /// Speech models for local transcription
     #[command(subcommand)]
     Models(Models),
+    /// Transcripts kept on this computer
+    #[command(subcommand)]
+    Cache(Cache),
+}
+
+#[derive(Subcommand)]
+pub enum Cache {
+    /// List cached transcripts and their size
+    List {
+        /// Print one JSON document; failures become JSON on stderr
+        #[arg(long)]
+        json: bool,
+    },
+    /// Delete cached transcripts; models and configuration stay
+    Clear,
 }
 
 #[derive(Subcommand)]
