@@ -5,45 +5,44 @@ use std::io;
 use std::path::Path;
 use std::process::{Command, Output};
 
+use crate::config::Config;
 use crate::transcript::{Source, Transcript};
-use crate::{Error, ErrorCode, inference, language, models, progress, temp};
+use crate::{Error, ErrorCode, choose, inference, progress, tag, temp};
 
-/// `model` is an ID or alias of installed weights. `language` says what is
-/// spoken; without it the model detects that itself.
+/// `model` is an ID or alias, and `language` says what is spoken. Without them
+/// [`choose`] picks a model, which detects the language itself.
 pub fn transcribe(
     path: &Path,
     model: Option<&str>,
     language: Option<&str>,
+    config: &Config,
 ) -> Result<Transcript, Error> {
-    // Everything cheap is checked before anything is decoded or loaded.
+    // Everything cheap is checked before anything is decoded or downloaded.
     inference::check_platform()?;
     if !path.is_file() {
         return Err(invalid_file("the input is not a file"));
     }
-    let model = models::resolve(model.ok_or_else(|| {
-        Error::new(
-            ErrorCode::InvalidInput,
-            "local files need a speech model",
-            "Pass --model ID; `nocap models list` shows which are installed.",
-        )
-    })?)?;
-    let language = language.map(|given| hint(&model, given)).transpose()?;
-    progress::step("Verifying model weights");
-    let weights = model.installed_path()?.ok_or_else(|| {
-        Error::new(
-            ErrorCode::ModelUnavailable,
-            format!("{} is not installed", model.id),
-            format!("Run `nocap models pull {}`.", model.id),
-        )
-    })?;
     ffmpeg(Command::new("ffmpeg").arg("-version"))?;
+    let tagged = match language {
+        Some(_) => None,
+        None => tag::language(path),
+    };
+    progress::step("Verifying model weights");
+    let request = choose::Request {
+        model,
+        hint: language,
+        audio_language: tagged.as_deref(),
+    };
+    let chosen = choose::select(&request, config)?;
 
     progress::step("Reading audio");
     let audio = decode(path)?;
+    // May download, so it comes after every check.
+    let weights = chosen.weights()?;
     progress::step("Loading the model");
     let mut engine = inference::Engine::load(&weights)?;
     progress::step("Transcribing");
-    let recognition = engine.transcribe(&audio, language.as_deref())?;
+    let recognition = engine.transcribe(&audio, chosen.hint.as_deref())?;
 
     Ok(Transcript {
         video_id: None,
@@ -57,29 +56,13 @@ pub fn transcribe(
         linked_time: None,
         language: recognition.language,
         source: Source::LocalTranscription,
-        model: Some(model.id),
+        model: Some(chosen.model.id),
         caption_track: None,
         audio_track: None,
         chapters: Vec::new(),
         raw_segments: recognition.segments.clone(),
         segments: recognition.segments,
     })
-}
-
-/// The code to hint the engine with: exactly one the model advertises.
-fn hint(model: &models::Model, given: &str) -> Result<String, Error> {
-    language::code(given)
-        .filter(|code| model.languages.contains(code))
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::InvalidInput,
-                format!("{} does not support the language {given:?}", model.id),
-                format!(
-                    "Pass --lang with one of {}, or leave it out.",
-                    model.languages.join(", ")
-                ),
-            )
-        })
 }
 
 /// The first audio stream as the samples the engine takes.

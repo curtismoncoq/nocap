@@ -31,7 +31,7 @@ pub struct Args {
     #[arg(long, conflicts_with_all = ["timestamps", "raw", "Navigation"])]
     pub chapters: bool,
 
-    /// Speech model ID or alias for local transcription, which must be installed
+    /// Speech model ID or alias for local transcription [default: chosen for you]
     #[arg(long, value_name = "ID", conflicts_with_all = ["info", "chapters"])]
     pub model: Option<String>,
 

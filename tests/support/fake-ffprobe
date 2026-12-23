@@ -1,0 +1,7 @@
+#!/bin/sh
+# Substitute ffprobe: prints the audio stream's language tag, from the file
+# $NOCAP_FAKE_DIR/language if there is one.
+PATH=/usr/bin:/bin
+printf '%s\0' "$@" >"$NOCAP_FAKE_DIR/ffprobe.argv"
+[ -f "$NOCAP_FAKE_DIR/language" ] && cat "$NOCAP_FAKE_DIR/language"
+exit 0
