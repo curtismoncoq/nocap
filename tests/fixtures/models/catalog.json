@@ -1,0 +1,186 @@
+{
+ "schema": 2,
+ "transcribeCpp": "0.6.0",
+ "models": [
+  {
+   "id": "cohere-transcribe-2.0-nano",
+   "name": "Cohere Transcribe 2 Nano",
+   "repository": "handy-computer/cohere-transcribe-2.0-nano-gguf",
+   "revision": "1111111111111111111111111111111111111111",
+   "previousRevisions": [],
+   "license": "apache-2.0",
+   "family": "test",
+   "parameters": "1M",
+   "languages": [
+    "en",
+    "fr"
+   ],
+   "capabilities": {
+    "streaming": false,
+    "translate": false,
+    "languageDetection": true,
+    "timestamps": true,
+    "diarize": false
+   },
+   "timestampGranularities": [
+    "word"
+   ],
+   "role": "asr",
+   "quant": "Q8_0",
+   "files": {
+    "Q8_0": {
+     "filename": "cohere-transcribe-2.0-nano-Q8_0.gguf",
+     "size": 17,
+     "sha256": "9f94a76cbf4cefc77f8d04b6c86b2b5b83fa9ef111ba541d5ca4ebcf39a43a22"
+    }
+   }
+  },
+  {
+   "id": "whisper-large-v3-turbo",
+   "name": "Whisper Large v3 Turbo",
+   "repository": "handy-computer/whisper-large-v3-turbo-gguf",
+   "revision": "1111111111111111111111111111111111111111",
+   "previousRevisions": [],
+   "license": "mit",
+   "family": "test",
+   "parameters": "1M",
+   "languages": [
+    "en",
+    "de"
+   ],
+   "capabilities": {
+    "streaming": false,
+    "translate": false,
+    "languageDetection": true,
+    "timestamps": true,
+    "diarize": false
+   },
+   "timestampGranularities": [
+    "segment"
+   ],
+   "role": "asr",
+   "quant": "Q8_0",
+   "files": {
+    "Q8_0": {
+     "filename": "whisper-large-v3-turbo-Q8_0.gguf",
+     "size": 18,
+     "sha256": "cddd0379a2e90d9cc9cbb4b771f55866445e10b35715d92abfedcfc8d24d8e0b"
+    }
+   }
+  },
+  {
+   "id": "not-offered",
+   "name": "Not Offered",
+   "repository": "handy-computer/not-offered-gguf",
+   "revision": "1111111111111111111111111111111111111111",
+   "previousRevisions": [],
+   "license": "mit",
+   "family": "test",
+   "parameters": "1M",
+   "languages": [
+    "en"
+   ],
+   "capabilities": {
+    "streaming": false,
+    "translate": false,
+    "languageDetection": true,
+    "timestamps": true,
+    "diarize": false
+   },
+   "timestampGranularities": [
+    "word"
+   ],
+   "role": "asr",
+   "quant": "Q8_0",
+   "files": {
+    "Q8_0": {
+     "filename": "not-offered-Q8_0.gguf",
+     "size": 1,
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  {
+   "id": "lang-id-voxlingua107-ecapa",
+   "name": "Language ID",
+   "repository": "handy-computer/lang-id-voxlingua107-ecapa-gguf",
+   "revision": "1111111111111111111111111111111111111111",
+   "previousRevisions": [],
+   "license": "apache-2.0",
+   "family": "test",
+   "parameters": "1M",
+   "languages": [
+    "en"
+   ],
+   "capabilities": {
+    "streaming": false,
+    "translate": false,
+    "languageDetection": true,
+    "timestamps": true,
+    "diarize": false
+   },
+   "timestampGranularities": [
+    "word"
+   ],
+   "role": "langid",
+   "quant": "Q8_0",
+   "files": {
+    "Q8_0": {
+     "filename": "lang-id-voxlingua107-ecapa-Q8_0.gguf",
+     "size": 1,
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  }
+ ],
+ "results": {
+  "cohere-transcribe-2.0-nano": {
+   "accuracy": {
+    "en": {
+     "error": 4.0,
+     "ciLower": 4.0
+    }
+   },
+   "performance": {
+    "accelerated": 2.0,
+    "cpu": 1.0
+   }
+  },
+  "whisper-large-v3-turbo": {
+   "accuracy": {
+    "en": {
+     "error": 4.0,
+     "ciLower": 4.0
+    }
+   },
+   "performance": {
+    "accelerated": 2.0,
+    "cpu": 1.0
+   }
+  },
+  "not-offered": {
+   "accuracy": {
+    "en": {
+     "error": 4.0,
+     "ciLower": 4.0
+    }
+   },
+   "performance": {
+    "accelerated": 2.0,
+    "cpu": 1.0
+   }
+  },
+  "lang-id-voxlingua107-ecapa": {
+   "accuracy": {
+    "en": {
+     "error": 4.0,
+     "ciLower": 4.0
+    }
+   },
+   "performance": {
+    "accelerated": 2.0,
+    "cpu": 1.0
+   }
+  }
+ }
+}

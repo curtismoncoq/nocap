@@ -1,15 +1,20 @@
 //! Argument parsing.
 
-use clap::Parser;
 use clap::error::ErrorKind;
+use clap::{Parser, Subcommand};
 use nocap::{Error, ErrorCode};
 
 /// Readable, attributable transcripts of YouTube videos.
 #[derive(Parser)]
-#[command(version)]
+#[command(
+    version,
+    args_conflicts_with_subcommands = true,
+    subcommand_negates_reqs = true
+)]
 pub struct Args {
     /// YouTube link (in quotes) or video ID; put `--` before an ID starting with `-`
-    pub input: String,
+    #[arg(required = true)]
+    pub input: Option<String>,
 
     /// Print one JSON document; failures become JSON on stderr
     #[arg(long)]
@@ -22,6 +27,26 @@ pub struct Args {
     /// Suppress progress; errors are still reported
     #[arg(long)]
     pub quiet: bool,
+
+    #[command(subcommand)]
+    pub command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Speech models for local transcription
+    #[command(subcommand)]
+    Models(Models),
+}
+
+#[derive(Subcommand)]
+pub enum Models {
+    /// List supported models and which are installed in the Hugging Face Hub cache
+    List {
+        /// Print one JSON document; failures become JSON on stderr
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Whether `--json` was passed, known even when the arguments do not parse.

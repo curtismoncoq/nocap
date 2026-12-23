@@ -3,7 +3,7 @@ mod cli;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use nocap::{Error, ErrorCode, json, output, progress};
+use nocap::{Error, ErrorCode, json, models, output, progress};
 
 fn main() -> ExitCode {
     let as_json = cli::wants_json();
@@ -26,10 +26,14 @@ fn run() -> Result<(), Error> {
     let Some(args) = cli::parse()? else {
         return Ok(());
     };
+    if let Some(cli::Command::Models(cli::Models::List { json })) = args.command {
+        return print(&models::list(json)?);
+    }
     if !args.quiet && !args.json {
         progress::enable();
     }
-    let transcript = nocap::retrieve(&args.input);
+    // Clap requires an input when there is no subcommand.
+    let transcript = nocap::retrieve(&args.input.unwrap_or_default());
     progress::finish();
     let transcript = transcript?;
     print(&if args.json {
