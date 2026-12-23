@@ -24,12 +24,12 @@ A path that exists is read as a local file, even if it looks like an ID.
 | `--lang CODE` | Read captions in this language, or say what is spoken. nocap never translates. |
 | `--audio-lang CODE` | Use this audio track. |
 | `--captions-only` | Never download audio or transcribe. |
-| `--transcribe` | Transcribe even if there are captions, and whatever the length. |
+| `--transcribe` | Use a transcription even if there are captions, whatever the length. A cached one counts; add `--refresh` to redo it. |
 | `--model ID` | Use this model to transcribe. Add `--transcribe` to skip captions. |
 | `--json`, `--no-json` | JSON output, or Markdown when the configuration says JSON. |
 | `--timestamps`, `--no-timestamps` | Paragraph times in Markdown, on or off. |
 | `--raw` | Caption text as YouTube sent it, without cleanup. |
-| `--refresh` | Fetch again and replace the cached transcript. |
+| `--refresh` | Fetch or transcribe again and replace the cached transcript. For a local file it needs `local_files = true`. |
 | `--no-cache` | Neither read nor write the transcript cache. |
 | `--quiet` | No progress messages. Errors are still printed. |
 | `--cookies FILE` | Netscape cookie file, for videos you are allowed to watch. |
@@ -135,20 +135,21 @@ YouTube transcripts are kept in `~/.cache/nocap/transcripts` (under
 `XDG_CACHE_HOME` if set). **They never expire**, whether they came from captions
 or were transcribed here. If a video's captions have changed, pass `--refresh`.
 That includes captions added after nocap transcribed the video: it keeps
-answering with its transcription. `nocap cache clear` deletes all cached
-transcripts, those of local files too, and keeps the models.
+answering with its transcription. `--no-cache` neither reads nor writes the
+cache. `nocap cache clear` deletes all cached transcripts, those of local files
+too, and keeps the models.
 
 A cached transcript also answers later requests for part of it, or in another
 output format.
 
 Transcriptions are cached too, and captions still come first: for a YouTube
 video, a cached transcription answers only if there are no captions to use, or
-with `--transcribe`. It is kept separately for each model, audio track and
-`--lang` value. With `--model`, or a route for the language, only that model's
-transcription is reused. When nocap chooses the model, it reuses the newest one
-made by any suitable model, even if it would now prefer another; `--refresh`
-transcribes again. A cached part answers requests for the same or a narrower
-part, never a wider one.
+with `--transcribe`. It needs no audio or model download. It is kept separately
+for each model, audio track and `--lang` value. With `--model`, or a route for
+the language, only that model's transcription is reused. When nocap chooses the
+model, it reuses the newest one made by any suitable model, even if it would now
+prefer another; `--refresh` transcribes again. A cached part answers requests
+for the same or a narrower part, never a wider one.
 
 Local files are not cached unless you set `local_files = true` under `[cache]`.
 Without it every run transcribes again, and `--refresh` on a file is
@@ -196,7 +197,9 @@ local_files = false
 ```
 
 Only one transcription runs at a time, so several agents do not overload the
-computer; `jobs` raises that. Reading captions never waits for it.
+computer; others wait their turn, and `jobs` allows more. Reading captions never
+waits for it. Identical requests made at the same time share one run; for local
+files that needs `local_files = true`.
 
 ## JSON and errors
 
@@ -274,9 +277,10 @@ or by `nocap models list`, which can take a while.
 - Start with `nocap doctor`.
 - YouTube stopped working: update `yt-dlp` (`brew upgrade yt-dlp`), then check
   that `deno` is installed.
-- A transcript looks out of date: add `--refresh`.
+- A transcript looks out of date or wrong: add `--refresh`.
 - `EXTRACTION_FAILED`, "YouTube refused the audio download": YouTube sometimes
   refuses an audio link it has just given out. nocap fetches a new one at most
-  twice before failing; trying again later usually works.
-- A download was interrupted: run the same command again; it resumes.
+  twice before failing; try again in a few minutes, and if it keeps failing,
+  update `yt-dlp`.
+- A model download was interrupted: run the same command again; it resumes.
 - Captions are poor: add `--transcribe` (Apple Silicon).

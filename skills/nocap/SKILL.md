@@ -21,7 +21,7 @@ The page names a `--start` (`continuation_time` in JSON). Run the same command w
 
 Without `--captions-only`, a video with no usable captions is transcribed on this machine (Apple Silicon only), and a missing speech model of 0.5 to 2.4 GB downloads, silently under `--json` or `--quiet`. Before transcribing, run `nocap models list --json`; unless a model with `"installed": true` lists the spoken language in `languages`, ask the user before going on.
 
-Local files are transcribed again on every run unless the configuration sets `local_files = true` under `[cache]`: redirect a long one to a file and read that.
+Local files are transcribed again on every run unless the configuration sets `local_files = true` under `[cache]`: redirect a long one to a file and read that. Transcriptions run one at a time by default, so a command may wait for another; let it.
 
 A dubbed track (`--audio-lang`) usually has no captions, so it needs transcription. Pass `--lang` when you know what is spoken. Ask before using `--transcribe` on a recording over two hours.
 
@@ -30,9 +30,9 @@ A dubbed track (`--audio-lang`) usually has no captions, so it needs transcripti
 The first line is `error[CODE]: message`, then a `hint:`. With `--json`, stderr holds `{"error":{code,message,hint,retryable}}`. nocap has already retried what it could.
 
 - **Fix and rerun**: `INVALID_INPUT` (your command). `LANGUAGE_UNAVAILABLE` (pick `--lang` or `--audio-lang` from `--info`). `NO_CAPTIONS` (transcribe, as above).
-- **Retry once, after a pause**: `NETWORK_ERROR`.
+- **Retry once, after a pause**: `NETWORK_ERROR`, and `EXTRACTION_FAILED` saying YouTube refused the audio download (wait a few minutes).
 - **Stop and tell the user**: `RATE_LIMITED` (give the wait in the hint), `AUTH_REQUIRED` (cookies are theirs to offer: ask), `VIDEO_UNAVAILABLE`, `INVALID_CONFIG`, `UNSUPPORTED_PLATFORM`.
 - **Ask before acting**: `MODEL_UNAVAILABLE` (the hint's `models pull` is a large download). `DURATION_LIMIT` (prefer a shorter `--start`/`--end`; `--transcribe` can take long).
-- **Run `nocap doctor`, then report**: `MISSING_DEPENDENCY`, `EXTRACTION_FAILED`, `CACHE_ERROR`, `IO_ERROR`, `TRANSCRIPTION_FAILED`, `MODEL_INTEGRITY_FAILED`.
+- **Run `nocap doctor`, then report**: `MISSING_DEPENDENCY`, any other `EXTRACTION_FAILED`, `CACHE_ERROR`, `IO_ERROR`, `TRANSCRIPTION_FAILED`, `MODEL_INTEGRITY_FAILED`.
 
-Cached transcripts never expire; add `--refresh` if the user says the video's captions changed.
+Cached transcripts never expire, including transcriptions made by another model; add `--refresh` if the user says one is out of date or poor.
