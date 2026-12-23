@@ -189,7 +189,7 @@ fn a_video_without_captions_is_transcribed() {
     assert_eq!(temporary_files(&sandbox), 0);
 }
 
-/// The names of the cached transcripts.
+/// The names of the cached captions and video records.
 fn cached(sandbox: &Sandbox) -> Vec<String> {
     let videos = fs::read_dir(sandbox.path("cache/nocap/transcripts"));
     videos
@@ -197,19 +197,8 @@ fn cached(sandbox: &Sandbox) -> Vec<String> {
         .flatten()
         .flat_map(|video| fs::read_dir(video.unwrap().path()).unwrap())
         .map(|file| file.unwrap().file_name().into_string().unwrap())
-        .filter(|name| name.ends_with(".json"))
+        .filter(|name| name.ends_with(".json") && !name.starts_with("transcription."))
         .collect()
-}
-
-#[test]
-fn a_transcription_is_never_cached() {
-    let sandbox = sandbox(&video());
-
-    document(&sandbox, &[]);
-    document(&sandbox, &[]);
-
-    assert_eq!(cached(&sandbox), Vec::<String>::new());
-    assert_eq!(downloads(&sandbox).len(), 2);
 }
 
 #[test]

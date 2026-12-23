@@ -216,7 +216,7 @@ pub(crate) fn unwritable(path: &Path, error: &io::Error) -> Error {
     )
 }
 
-fn identity(file: &Metadata) -> String {
+pub(crate) fn identity(file: &Metadata) -> String {
     format!(
         "{} {} {} {}.{} {}.{}",
         file.dev(),

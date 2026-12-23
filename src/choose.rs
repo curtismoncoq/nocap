@@ -67,6 +67,34 @@ pub fn select(request: &Request, config: &Config) -> Result<Chosen, Error> {
     )
 }
 
+/// The models whose earlier transcript of this recording answers `request`:
+/// the pinned one, or else every one [`choose`] could pick. None where it
+/// would fail.
+pub fn acceptable(request: &Request, config: &Config) -> Vec<Model> {
+    let Ok(catalog) = models::catalog() else {
+        return Vec::new();
+    };
+    let hint = request.hint.map(language::code);
+    if hint == Some(None) {
+        return Vec::new();
+    }
+    let known = hint
+        .flatten()
+        .or_else(|| request.audio_language.and_then(language::code));
+    let route = known.as_ref().and_then(|l| config.models.routes.get(l));
+    let pinned = request.model.or(route.map(String::as_str));
+    let mut models = catalog.models;
+    models.retain(|model| {
+        let named = pinned.is_none_or(|name| model.id == name || model.aliases.contains(&name));
+        named
+            && match &known {
+                Some(language) => model.languages.contains(language),
+                None => pinned.is_some() || model.capabilities.language_detection,
+            }
+    });
+    models
+}
+
 /// An explicit model wins, then the route for the known language. Either is
 /// used or downloaded, never replaced. Otherwise the models that can serve are
 /// ranked for the known and usual languages, and failing that the fallback

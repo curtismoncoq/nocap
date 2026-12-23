@@ -1,11 +1,21 @@
-//! Transcribing a recording on this machine. Nothing about it is cached.
+//! Transcribing a recording on this machine. Its transcript is kept only if
+//! the configuration opts local files in.
 
+use std::fs;
+use std::io;
+use std::num::NonZeroUsize;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
+use sha2::{Digest, Sha256};
+
+use crate::cache::{self, Reuse};
 use crate::config::Config;
+use crate::models;
 use crate::section::Window;
 use crate::transcript::{Segment, Source, Transcript};
-use crate::{Error, ErrorCode, audio, choose, inference, limit, output, progress};
+use crate::transcriptions::{self, File, Wanted};
+use crate::{Error, ErrorCode, audio, choose, hub, inference, limit, output, progress, slot};
 
 /// Audio decoded around the selection, in seconds, so that speech running into
 /// it is heard whole.
@@ -21,16 +31,98 @@ pub struct Request<'a> {
     pub window: Window,
     /// Transcribe even more than the configured maximum duration.
     pub forced: bool,
+    /// What may be done with the cache, if local files are opted in.
+    pub reuse: Reuse,
 }
 
 /// The transcript has no segments if no speech was detected.
+///
+/// A cached one needs neither the audio, the weights nor the engine. Without
+/// the opt-in nothing is shared, so identical runs each transcribe.
 pub fn transcribe(path: &Path, request: &Request, config: &Config) -> Result<Transcript, Error> {
+    if !path.is_file() {
+        inference::check_platform()?;
+        return Err(audio::invalid_file("the input is not a file"));
+    }
+    let cached = (config.cache_local_files && request.reuse != Reuse::Bypass)
+        .then(|| Cached::open(path))
+        .flatten();
+    let Some(Cached { cache, identity }) = cached else {
+        return run(path, request, config, None).map(|(transcript, _)| transcript);
+    };
+    let wanted = Wanted {
+        model: request.model,
+        language: request.language,
+        config,
+    };
+    let found = || {
+        let mut transcript = transcriptions::find(&cache, &wanted, |_, file| {
+            let file = file.filter(|file| file.identity == identity)?;
+            Some(transcriptions::Source {
+                window: request.window,
+                language: file.language.clone(),
+            })
+        })?;
+        transcript.title = title(path);
+        Some(transcript)
+    };
+    let window = format!("{} {}", request.window.start, request.window.end);
+    // An alias is the same work as the ID it stands for.
+    let model = request.model.and_then(|name| models::resolve(name).ok());
+    cache.share(
+        &[
+            Some(&identity),
+            model.as_ref().map(|model| model.id.as_str()),
+            request.language,
+            Some(&window),
+        ],
+        request.reuse == Reuse::Refresh,
+        found,
+        || run(path, request, config, Some((&cache, &identity))),
+    )
+}
+
+/// Where one file's transcripts are, and what it is now.
+struct Cached {
+    cache: cache::Video,
+    identity: String,
+}
+
+impl Cached {
+    fn open(path: &Path) -> Option<Self> {
+        let identity = identity(path).ok()?;
+        let name = fs::canonicalize(path).ok()?;
+        let hash: String = Sha256::digest(name.as_os_str().as_bytes())[..16]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        Some(Self {
+            cache: cache::Video::open(&format!("file-{hash}"))?,
+            identity,
+        })
+    }
+}
+
+fn identity(path: &Path) -> io::Result<String> {
+    fs::metadata(path).map(|metadata| hub::identity(&metadata))
+}
+
+fn title(path: &Path) -> Option<String> {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+}
+
+/// Transcribe the file, and keep the result in `cache` if the file held still.
+/// Also says whether it was kept.
+fn run(
+    path: &Path,
+    request: &Request,
+    config: &Config,
+    cache: Option<(&cache::Video, &str)>,
+) -> Result<(Transcript, bool), Error> {
     // Everything cheap is checked before anything is downloaded, loaded or
     // decoded.
     inference::check_platform()?;
-    if !path.is_file() {
-        return Err(audio::invalid_file("the input is not a file"));
-    }
     audio::check_ffmpeg()?;
     let recording = audio::probe(path)?;
     let window = request.window;
@@ -55,27 +147,47 @@ pub fn transcribe(path: &Path, request: &Request, config: &Config) -> Result<Tra
     // May download, so it comes after every check.
     let weights = chosen.weights()?;
 
-    let heard = hear(&recording, path, window, &weights, chosen.hint.as_deref())?;
+    let heard = hear(
+        &recording,
+        path,
+        window,
+        &weights,
+        chosen.hint.as_deref(),
+        config.transcription.jobs,
+    )?;
 
-    Ok(Transcript {
+    let transcript = Transcript {
         video_id: None,
         url: None,
-        title: path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned()),
+        title: title(path),
         channel: None,
         published: None,
         duration: heard.duration,
         linked_time: None,
         language: heard.language,
         source: Source::LocalTranscription,
-        model: Some(chosen.model.id),
+        model: Some(chosen.model.id.clone()),
         caption_track: None,
         audio_track: None,
         chapters: Vec::new(),
         raw_segments: heard.segments.clone(),
         segments: heard.segments,
-    })
+    };
+    let saved = cache.is_some_and(|(cache, before)| {
+        identity(path).is_ok_and(|now| now == before)
+            && transcriptions::save(
+                cache,
+                &chosen.model,
+                chosen.hint.as_deref(),
+                window,
+                Some(File {
+                    identity: before.to_owned(),
+                    language: recording.language.clone(),
+                }),
+                &transcript,
+            )
+    });
+    Ok((transcript, saved))
 }
 
 /// What was said in the selected part of a recording.
@@ -88,14 +200,17 @@ pub(crate) struct Heard {
     pub duration: Option<f64>,
 }
 
-/// Loads the model and decodes and transcribes `window` of the file.
+/// Loads the model and decodes and transcribes `window` of the file, once one
+/// of the `jobs` slots is free.
 pub(crate) fn hear(
     recording: &audio::Recording,
     path: &Path,
     window: Window,
     weights: &Path,
     hint: Option<&str>,
+    jobs: NonZeroUsize,
 ) -> Result<Heard, Error> {
+    let _slot = slot::wait(jobs);
     progress::step("Loading the model");
     let mut engine = inference::Engine::load(weights)?;
     let from = (window.start - MARGIN).max(0.0);

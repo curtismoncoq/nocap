@@ -379,11 +379,13 @@ fn leaves_no_temporary_files_and_keeps_nothing_about_the_recording() {
     assert_eq!(fs::read_dir(sandbox.path("tmp")).unwrap().count(), 0);
     assert_eq!(fs::read(sandbox.path("work/team call.m4a")).unwrap(), AUDIO);
     // Only the digest record of the weights.
-    let cached: Vec<_> = fs::read_dir(sandbox.path("cache/nocap"))
+    let mut cached: Vec<_> = fs::read_dir(sandbox.path("cache/nocap"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
         .collect();
-    assert_eq!(cached, ["verified"]);
+    cached.sort();
+    // Only the digest of the weights, and the locks that limit inference.
+    assert_eq!(cached, ["jobs", "verified"]);
 }
 
 fn hint(sandbox: &Sandbox) -> Option<String> {

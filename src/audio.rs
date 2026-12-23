@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::io::{self, Read};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, ExitStatus};
 
 use serde::Deserialize;
 
@@ -74,6 +74,7 @@ pub fn probe(path: &Path) -> Result<Recording, Error> {
         .args(["-of", "json"])
         .arg(input(path));
     let output = temp::output(&mut command).map_err(|error| failure("ffprobe", &error))?;
+    check_signal("ffprobe", output.status)?;
     let probe: Probe = serde_json::from_slice(&output.stdout)
         .ok()
         .filter(|_| output.status.success())
@@ -176,6 +177,7 @@ impl Chunks {
         let ended = bytes.len() < wanted;
         if ended && let Some(ffmpeg) = self.ffmpeg.take() {
             let status = ffmpeg.wait().map_err(|error| failure("ffmpeg", &error))?;
+            check_signal("ffmpeg", status)?;
             if !status.success() {
                 return Err(unreadable());
             }
@@ -193,6 +195,21 @@ impl Chunks {
         }
         Ok(Some((start, chunk)))
     }
+}
+
+/// A signal to the whole process group can stop a tool before it stops nocap.
+/// That says nothing about the file, so it must be an I/O error, which is not
+/// passed on to requests waiting for this one. ffmpeg catches signals and
+/// exits with 255.
+fn check_signal(tool: &str, status: ExitStatus) -> Result<(), Error> {
+    if matches!(status.code(), None | Some(255)) {
+        return Err(Error::new(
+            ErrorCode::IoError,
+            format!("{tool} was stopped by a signal"),
+            "Run the request again.",
+        ));
+    }
+    Ok(())
 }
 
 /// `file:` keeps a name from being read as a URL or an option; with the
