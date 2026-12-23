@@ -19,8 +19,16 @@ pub const NANO: &str = "cohere-transcribe-2.0-nano";
 pub const WHISPER: &str = "whisper-large-v3-turbo";
 /// Weights in the fixture catalog, by model.
 const WEIGHTS: [(&str, &str, &str); 2] = [
-    (NANO, "1111111111111111111111111111111111111111", "tiny nano weights"),
-    (WHISPER, "1111111111111111111111111111111111111111", "tiny whisper weights"),
+    (
+        NANO,
+        "1111111111111111111111111111111111111111",
+        "tiny nano weights",
+    ),
+    (
+        WHISPER,
+        "1111111111111111111111111111111111111111",
+        "tiny turbo weights",
+    ),
 ];
 /// How long anything may take before a test fails.
 const DEADLINE: Duration = Duration::from_secs(20);
@@ -39,7 +47,7 @@ pub fn format(id: &str, language: &str, original: bool) -> Value {
     })
 }
 
-/// A four second video in English with a French dub, two chapters and no
+/// A four second video in English with a German dub, two chapters and no
 /// captions.
 pub fn video() -> Value {
     json!({
@@ -48,7 +56,7 @@ pub fn video() -> Value {
             { "start_time": 0, "end_time": 2, "title": "The moon" },
             { "start_time": 2, "end_time": 4, "title": "The sun" },
         ],
-        "formats": [format("251", "en", true), format("251-fr", "fr", false)],
+        "formats": [format("251", "en", true), format("251-de", "de", false)],
     })
 }
 
@@ -134,8 +142,7 @@ pub fn document(sandbox: &Sandbox, args: &[&str]) -> Value {
 
 /// How many transcriptions have started.
 pub fn inferences(sandbox: &Sandbox) -> usize {
-    fs::read_to_string(sandbox.path("fake/engine.json.runs"))
-        .map_or(0, |runs| runs.lines().count())
+    fs::read_to_string(sandbox.path("fake/engine.json.runs")).map_or(0, |runs| runs.lines().count())
 }
 
 /// How many yt-dlp runs asked for audio.

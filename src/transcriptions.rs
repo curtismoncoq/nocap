@@ -127,9 +127,8 @@ pub(crate) fn find(
         {
             continue;
         }
-        let overlaps = |s: &Segment| {
-            s.start < window.end && (s.start >= window.start || s.end > window.start)
-        };
+        let overlaps =
+            |s: &Segment| s.start < window.end && (s.start >= window.start || s.end > window.start);
         transcript.segments.retain(overlaps);
         transcript.raw_segments.retain(overlaps);
         return Some(transcript);
