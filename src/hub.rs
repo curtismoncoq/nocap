@@ -1,6 +1,7 @@
 //! Finding verified weights in the Hugging Face Hub cache.
 //!
-//! A file counts only if its size and SHA-256 match, whatever it is called.
+//! A file counts only if its size and SHA-256 match, whatever it is called,
+//! and only if following its links does not lead out of the cache.
 //! Hashing gigabytes is slow, so each digest is remembered against the file's
 //! identity (device, inode, size, modification and change times).
 
@@ -17,7 +18,8 @@ use crate::{Error, ErrorCode};
 
 /// The path of `weights` in any snapshot of `repository`, preferring `revision`.
 pub fn find(repository: &str, revision: &str, weights: &Weights) -> Result<Option<PathBuf>, Error> {
-    let snapshots = cache_dir()?
+    let cache = cache_dir()?;
+    let snapshots = cache
         .join(format!("models--{}", repository.replace('/', "--")))
         .join("snapshots");
     let mut revisions = entries(&snapshots)?;
@@ -27,7 +29,7 @@ pub fn find(repository: &str, revision: &str, weights: &Weights) -> Result<Optio
         let mut files = entries(&directory)?;
         files.sort();
         for path in files {
-            if verified(&path, weights).map_err(|error| unreadable(&path, &error))? {
+            if verified(&cache, &path, weights).map_err(|error| unreadable(&path, &error))? {
                 return Ok(Some(path));
             }
         }
@@ -75,16 +77,21 @@ fn entries(directory: &Path) -> Result<Vec<PathBuf>, Error> {
     }
 }
 
-fn verified(path: &Path, weights: &Weights) -> io::Result<bool> {
-    // Follows the snapshot link; a dangling one is not an installed file.
-    let metadata = match fs::metadata(path) {
+fn verified(cache: &Path, path: &Path, weights: &Weights) -> io::Result<bool> {
+    // Follows the links, which may pass through the cache's shared blob store;
+    // a dangling one is not an installed file.
+    let target = match fs::canonicalize(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         result => result?,
     };
+    if !target.starts_with(fs::canonicalize(cache)?) {
+        return Ok(false);
+    }
+    let metadata = fs::metadata(&target)?;
     if !metadata.is_file() || metadata.len() != weights.size {
         return Ok(false);
     }
-    Ok(digest(path)? == weights.sha256)
+    Ok(digest(&target)? == weights.sha256)
 }
 
 /// The SHA-256 of a file, hashing it only if it changed since last time.

@@ -214,6 +214,65 @@ fn looks_only_in_the_models_hub_snapshots() {
     assert_eq!(installed(command(&sandbox)), None);
 }
 
+/// Newer Hub clients make the repository's blob a link into a store shared by
+/// the whole cache.
+#[test]
+fn follows_links_into_the_shared_blob_store() {
+    let sandbox = Sandbox::new();
+    let path = install(&sandbox, "hf/hub", PINNED, &weights_file(), SHA256, WEIGHTS);
+    let store = sandbox.path("hf/hub/blobs/0b");
+    fs::create_dir_all(&store).unwrap();
+    let blob = sandbox.path(&format!(
+        "hf/hub/models--handy-computer--{NANO}-gguf/blobs/{SHA256}"
+    ));
+    fs::rename(&blob, store.join("0b41922a")).unwrap();
+    symlink("../../blobs/0b/0b41922a", &blob).unwrap();
+
+    assert_eq!(installed(command(&sandbox)), Some(path));
+}
+
+#[test]
+fn rejects_links_that_leave_the_cache() {
+    let sandbox = Sandbox::new();
+    let outside = sandbox.path("work/outside.gguf");
+    fs::write(&outside, WEIGHTS).unwrap();
+    let repo = sandbox.path(&format!("hf/hub/models--handy-computer--{NANO}-gguf"));
+    let blob = repo.join("blobs").join(SHA256);
+
+    // The snapshot file itself, the blob it names, and the whole snapshot.
+    let path = install(&sandbox, "hf/hub", PINNED, &weights_file(), SHA256, WEIGHTS);
+    fs::remove_file(&path).unwrap();
+    symlink(&outside, &path).unwrap();
+    assert_eq!(installed(command(&sandbox)), None);
+
+    fs::remove_file(&path).unwrap();
+    fs::remove_file(&blob).unwrap();
+    symlink("../../../../work/outside.gguf", &blob).unwrap();
+    symlink(PathBuf::from("../../blobs").join(SHA256), &path).unwrap();
+    assert_eq!(installed(command(&sandbox)), None);
+
+    fs::remove_dir_all(repo.join("snapshots").join(PINNED)).unwrap();
+    fs::rename(&outside, sandbox.path("work").join(weights_file())).unwrap();
+    symlink(sandbox.path("work"), repo.join("snapshots").join(PINNED)).unwrap();
+    assert_eq!(installed(command(&sandbox)), None);
+}
+
+#[test]
+fn a_cache_that_is_itself_a_link_still_works() {
+    let sandbox = Sandbox::new();
+    install(
+        &sandbox,
+        "elsewhere",
+        PINNED,
+        &weights_file(),
+        SHA256,
+        WEIGHTS,
+    );
+    symlink(sandbox.path("elsewhere"), sandbox.path("hf/hub")).unwrap();
+
+    assert!(installed(command(&sandbox)).is_some());
+}
+
 #[test]
 fn hub_cache_location_follows_the_environment_in_priority_order() {
     let sandbox = Sandbox::new();
