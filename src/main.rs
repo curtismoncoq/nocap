@@ -3,6 +3,7 @@ mod cli;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use nocap::cache::Reuse;
 use nocap::section::{self, Selection};
 use nocap::youtube::Languages;
 use nocap::{
@@ -99,7 +100,7 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
     // A file uses no cookies, so none that are configured are looked at.
     let transcript = match input::local_path(input) {
         Some(path) => {
-            check_local(&selection, &languages)?;
+            check_local(&selection, &languages, args.reuse())?;
             local::transcribe(path, args.model.as_deref(), languages.captions.as_deref())?
         }
         None => {
@@ -112,7 +113,7 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
                 ));
             }
             selection.check(linked_time)?;
-            nocap::retrieve(input, &config.auth, &languages)?
+            nocap::retrieve(input, &config.auth, &languages, args.reuse())?
         }
     };
 
@@ -137,8 +138,14 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
 }
 
 /// Selections that a local file cannot honour, rather than ignoring them.
-fn check_local(selection: &Selection, languages: &Languages) -> Result<(), Error> {
-    let (message, hint) = if languages.audio.is_some() {
+/// `--no-cache` is not among them: files are never cached, so it holds.
+fn check_local(selection: &Selection, languages: &Languages, reuse: Reuse) -> Result<(), Error> {
+    let (message, hint) = if reuse == Reuse::Refresh {
+        (
+            "--refresh replaces a cached transcript; local files are never cached",
+            "Leave out --refresh; every run transcribes the file again.",
+        )
+    } else if languages.audio.is_some() {
         (
             "--audio-lang picks a YouTube audio track; a local file has none",
             "Use --lang to say what language is spoken.",

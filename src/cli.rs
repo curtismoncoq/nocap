@@ -4,6 +4,7 @@ use clap::error::ErrorKind;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use nocap::cache::Reuse;
 use nocap::config::Config;
 use nocap::recommend::Preference;
 use nocap::section::{Selection, parse_time};
@@ -61,6 +62,14 @@ pub struct Args {
     /// Use this audio track; a dub has only the captions recognised from it
     #[arg(long, value_name = "CODE", conflicts_with_all = ["info", "chapters"])]
     audio_lang: Option<String>,
+
+    /// Extract again and replace the cached transcript if that succeeds
+    #[arg(long, conflicts_with_all = ["no_cache", "info", "chapters"])]
+    refresh: bool,
+
+    /// Neither read nor write the transcript cache
+    #[arg(long, conflicts_with_all = ["info", "chapters"])]
+    no_cache: bool,
 
     #[command(flatten)]
     pub navigation: Navigation,
@@ -172,6 +181,16 @@ impl Args {
         Languages {
             captions: self.lang.clone(),
             audio: self.audio_lang.clone(),
+        }
+    }
+
+    pub fn reuse(&self) -> Reuse {
+        if self.no_cache {
+            Reuse::Bypass
+        } else if self.refresh {
+            Reuse::Refresh
+        } else {
+            Reuse::Cached
         }
     }
 

@@ -77,7 +77,9 @@ pub fn markdown(
             // --start is rejected for files.
             "Raise the limit to see more.".to_owned()
         } else {
-            format!("Continue with `--start {start}{end}`.")
+            format!(
+                "Continue with `--start {start}{end}`, keeping options such as --lang, --raw and --max-chars."
+            )
         };
         let _ = writeln!(out, "\n> Truncated by --max-chars. {next}");
     }

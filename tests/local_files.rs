@@ -137,7 +137,8 @@ fn json_has_nulls_for_what_a_file_does_not_have() {
             "version": 1, "kind": "transcript", "video_id": null, "url": null,
             "title": "team call.m4a", "channel": null, "published": null,
             "duration": 2.0, "linked_time": null, "language": null,
-            "source": "local_transcription", "model": NANO, "chapters": [],
+            "source": "local_transcription", "model": NANO, "caption_track": null,
+            "audio_track": null, "chapters": [],
             "segments": [{ "start": 0.0, "end": 1.5, "text": "Hello there." }],
             "truncated": false, "continuation_time": null,
         })
@@ -394,6 +395,7 @@ fn rejects_what_a_file_cannot_honour_before_loading_anything() {
         (&["--from-url-time"], "--from-url-time"),
         (&["--start", "1"], "--start and --end"),
         (&["--end", "1"], "--start and --end"),
+        (&["--refresh"], "--refresh"),
     ] {
         let sandbox = sandbox(greeting());
 
@@ -466,4 +468,19 @@ fn model_is_not_ignored_for_a_youtube_link() {
         run.stderr
     );
     assert!(sandbox.calls().is_empty());
+}
+
+#[test]
+fn files_are_neither_read_from_nor_written_to_the_transcript_cache() {
+    let sandbox = sandbox(greeting());
+    for flags in [&[][..], &["--no-cache"]] {
+        sandbox.fake("engine.json", &greeting().to_string());
+        assert_eq!(transcribe(&sandbox, flags).code, 0, "{flags:?}");
+        sandbox.fake("engine.json", &json!({ "text": "Again." }).to_string());
+
+        let again = transcribe(&sandbox, flags);
+
+        assert!(again.stdout.ends_with("\nAgain.\n"), "{}", again.stdout);
+        assert!(!sandbox.path("cache/nocap/transcripts").exists());
+    }
 }
