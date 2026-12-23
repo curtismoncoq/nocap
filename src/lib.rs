@@ -1,6 +1,7 @@
 //! Core of nocap. Nothing here depends on argument parsing.
 
 pub mod access;
+pub mod audio;
 pub mod cache;
 pub mod choose;
 pub mod cleanup;
@@ -12,6 +13,7 @@ pub mod inference;
 pub mod input;
 pub mod json;
 pub mod language;
+pub mod limit;
 pub mod local;
 pub mod models;
 pub mod output;

@@ -10,7 +10,7 @@ use std::fs::{self, Permissions};
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 
@@ -72,6 +72,45 @@ pub fn output(command: &mut Command) -> io::Result<Output> {
     // Blocks for good if a signal stopped the tool, so no error is reported.
     lock().tools.retain(|tool| *tool != id);
     output
+}
+
+/// A tool whose output is read while it runs. A signal to nocap stops it, and
+/// so does dropping it.
+pub struct Tool(Child);
+
+/// Starts `command` with its standard output piped and its errors discarded.
+pub fn spawn(command: &mut Command) -> io::Result<Tool> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut owned = watched()?;
+    let child = command.spawn()?;
+    owned.tools.push(child.id());
+    Ok(Tool(child))
+}
+
+impl Tool {
+    pub fn stdout(&mut self) -> &mut ChildStdout {
+        self.0.stdout.as_mut().expect("spawn pipes standard output")
+    }
+
+    /// Call once the output has ended.
+    pub fn wait(mut self) -> io::Result<ExitStatus> {
+        let status = self.0.wait();
+        // Blocks for good if a signal stopped the tool, so no error is reported.
+        lock().tools.retain(|tool| *tool != self.0.id());
+        status
+    }
+}
+
+impl Drop for Tool {
+    fn drop(&mut self) {
+        // Both do nothing once `wait` has run.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+        lock().tools.retain(|tool| *tool != self.0.id());
+    }
 }
 
 fn lock() -> MutexGuard<'static, Owned> {

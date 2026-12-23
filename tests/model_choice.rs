@@ -110,7 +110,9 @@ fn sandbox(installed: &[&str], toml: &str, tag: &str) -> Sandbox {
         install(&sandbox, id);
     }
     configure(&sandbox, toml);
-    fs::write(sandbox.path("work").join(FILE), [0; 64]).unwrap();
+    // A moment of sound, which is not silence.
+    let audio = 0.25f32.to_le_bytes().repeat(16);
+    fs::write(sandbox.path("work").join(FILE), audio).unwrap();
     sandbox.fake("language", &format!("{tag}\n"));
     sandbox.fake("catalog.json", &catalog().to_string());
     sandbox.fake("engine.json", r#"{"text": "Hello.", "pieces": []}"#);
@@ -406,6 +408,22 @@ fn a_failed_check_downloads_nothing() {
             "MISSING_DEPENDENCY",
         ),
         (
+            |sandbox| fs::remove_file(sandbox.path("bin/ffprobe")).unwrap(),
+            5,
+            "MISSING_DEPENDENCY",
+        ),
+        // Longer than the automatic limit of two hours.
+        (
+            |sandbox| {
+                sandbox.fake(
+                    "probe.json",
+                    r#"{"streams":[{"index":0,"codec_type":"audio"}],"format":{"duration":"7201"}}"#,
+                )
+            },
+            6,
+            "DURATION_LIMIT",
+        ),
+        (
             |sandbox| fs::write(sandbox.path("work").join(FILE), "not audio").unwrap(),
             2,
             "INVALID_INPUT",
@@ -420,16 +438,6 @@ fn a_failed_check_downloads_nothing() {
         assert_failed(&run, code, error, "");
         assert!(hub.requests().is_empty(), "{error}");
     }
-}
-
-#[test]
-fn a_missing_ffprobe_only_loses_the_tag() {
-    let sandbox = sandbox(&ALL, "", "fre");
-    fs::remove_file(sandbox.path("bin/ffprobe")).unwrap();
-
-    let run = run(&sandbox, &["--json"]);
-
-    assert_eq!(used(&run), TURBO);
 }
 
 #[test]

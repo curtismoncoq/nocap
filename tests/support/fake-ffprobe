@@ -1,7 +1,18 @@
 #!/bin/sh
-# Substitute ffprobe: prints the audio stream's language tag, from the file
-# $NOCAP_FAKE_DIR/language if there is one.
+# Substitute ffprobe: one audio stream, 64000 bytes to the second, tagged with
+# the language in $NOCAP_FAKE_DIR/language if there is one.
+# $NOCAP_FAKE_DIR/probe.json replaces the whole answer.
+# Records its arguments, NUL-separated, in $NOCAP_FAKE_DIR/ffprobe.argv.
 PATH=/usr/bin:/bin
 printf '%s\0' "$@" >"$NOCAP_FAKE_DIR/ffprobe.argv"
-[ -f "$NOCAP_FAKE_DIR/language" ] && cat "$NOCAP_FAKE_DIR/language"
-exit 0
+for input in "$@"; do :; done
+input=${input#file:}
+if [ ! -s "$input" ] || head -c 9 "$input" | grep -q 'not audio'; then
+    echo 'Invalid data found when processing input' >&2
+    exit 1
+fi
+[ -f "$NOCAP_FAKE_DIR/probe.json" ] && exec cat "$NOCAP_FAKE_DIR/probe.json"
+duration=$(awk "BEGIN { print $(wc -c <"$input") / 64000 }")
+tag=
+[ -f "$NOCAP_FAKE_DIR/language" ] && tag=$(cat "$NOCAP_FAKE_DIR/language")
+printf '{"streams":[{"index":0,"codec_type":"audio","tags":{"language":"%s"}}],"format":{"duration":"%s"}}\n' "$tag" "$duration"

@@ -1,10 +1,6 @@
 //! The language tag of a recording's audio stream, where it can be believed.
 
-use std::ffi::OsString;
-use std::path::Path;
-use std::process::Command;
-
-use crate::{language, temp};
+use crate::language;
 
 /// ISO 639-2 codes, which containers use, for the languages models know.
 const THREE_LETTER: &str = "afr:af amh:am ara:ar asm:as aze:az bak:ba bel:be bul:bg ben:bn \
@@ -18,25 +14,10 @@ const THREE_LETTER: &str = "afr:af amh:am ara:ar asm:as aze:az bak:ba bel:be bul
     swe:sv swa:sw tam:ta tel:te tgk:tg tha:th tuk:tk tgl:tl tur:tr tat:tt ukr:uk urd:ur uzb:uz \
     vie:vi yid:yi yor:yo zho:zh chi:zh";
 
-/// What the first audio stream of `path` is tagged as, if that is worth
-/// believing. Without ffprobe, or without a tag, nothing is known.
-pub fn language(path: &Path) -> Option<String> {
-    let mut input = OsString::from("file:");
-    input.push(path);
-    let mut command = Command::new("ffprobe");
-    command
-        .args(["-v", "error", "-protocol_whitelist", "file,pipe"])
-        .args(["-select_streams", "a:0"])
-        .args(["-show_entries", "stream_tags=language", "-of", "csv=p=0"])
-        .arg(input);
-    let output = temp::output(&mut command).ok()?;
-    believed(String::from_utf8(output.stdout).ok()?.trim())
-}
-
 /// `und`, `mul` and the like name no language. English is not believed either:
 /// Matroska means it when a file says nothing, and many tools write it by
 /// default.
-fn believed(tag: &str) -> Option<String> {
+pub fn believed(tag: &str) -> Option<String> {
     let two_letter = THREE_LETTER
         .split_whitespace()
         .filter_map(|pair| pair.split_once(':'))

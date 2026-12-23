@@ -16,16 +16,31 @@ const NANO: &str = "cohere-transcribe-2.0-nano";
 /// What the fixture catalog says its tiny weights are.
 const WEIGHTS: &str = "tiny nano weights";
 /// Two seconds of 16 kHz mono `f32`, which the substitute ffmpeg passes on.
-static AUDIO: [u8; 2 * 16000 * 4] = [0; 2 * 16000 * 4];
+static AUDIO: [u8; 2 * 16000 * 4] = loud();
+
+/// A constant level of 0.25, far from silent.
+const fn loud<const N: usize>() -> [u8; N] {
+    let mut bytes = [0; N];
+    let mut at = 0;
+    while at < N {
+        (bytes[at + 2], bytes[at + 3]) = (0x80, 0x3e);
+        at += 4;
+    }
+    bytes
+}
 
 /// A recording, its model's weights, ffmpeg and what the engine will say.
 fn sandbox(engine: Value) -> Sandbox {
     let sandbox = Sandbox::new();
-    symlink(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/fake-ffmpeg"),
-        sandbox.path("bin/ffmpeg"),
-    )
-    .unwrap();
+    for tool in ["ffmpeg", "ffprobe"] {
+        symlink(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/support")
+                .join(format!("fake-{tool}")),
+            sandbox.path("bin").join(tool),
+        )
+        .unwrap();
+    }
     let snapshot = sandbox.path(
         "hf/hub/models--handy-computer--cohere-transcribe-2.0-nano-gguf/snapshots/1111111111111111111111111111111111111111",
     );
@@ -400,8 +415,10 @@ fn rejects_what_a_file_cannot_honour_before_loading_anything() {
         (&["--audio-lang", "en"], "--audio-lang"),
         (&["--chapter", "1"], "--chapter"),
         (&["--from-url-time"], "--from-url-time"),
-        (&["--start", "1"], "--start and --end"),
-        (&["--end", "1"], "--start and --end"),
+        (&["--cookies", "c.txt"], "--cookies"),
+        (&["--cookies-from-browser", "firefox"], "--cookies"),
+        (&["--start", "1", "--end", "1"], "ends before it starts"),
+        (&["--start", "2"], "after the recording ends"),
         (&["--refresh"], "--refresh"),
     ] {
         let sandbox = sandbox(greeting());
@@ -431,7 +448,7 @@ fn max_chars_limits_a_local_transcript_after_inference() {
     assert!(
         markdown
             .stdout
-            .ends_with("\nOne.\n\n> Truncated by --max-chars. Raise the limit to see more.\n"),
+            .ends_with("\nOne.\n\n> Truncated by --max-chars. Continue with `--start 9`, keeping options such as --lang, --raw and --max-chars.\n"),
         "{}",
         markdown.stdout
     );
@@ -475,6 +492,18 @@ fn model_is_not_ignored_for_a_youtube_link() {
         run.stderr
     );
     assert!(sandbox.calls().is_empty());
+}
+
+#[test]
+fn an_unrunnable_ffprobe_is_a_missing_dependency() {
+    let sandbox = sandbox(greeting());
+    fs::remove_file(sandbox.path("bin/ffprobe")).unwrap();
+
+    let run = transcribe(&sandbox, &[]);
+
+    assert_eq!(run.code, 5, "{}", run.stderr);
+    assert!(run.stderr.contains("ffprobe"), "{}", run.stderr);
+    assert_eq!(heard(&sandbox), None);
 }
 
 #[test]

@@ -19,7 +19,7 @@ use nocap::{Credentials, Error, ErrorCode};
     subcommand_negates_reqs = true
 )]
 pub struct Args {
-    /// YouTube link (in quotes), video ID or audio file; put `--` before an ID starting with `-`
+    /// YouTube link (in quotes), video ID or audio or video file; put `--` before an ID starting with `-`
     #[arg(required = true)]
     pub input: Option<String>,
 
@@ -34,6 +34,10 @@ pub struct Args {
     /// Speech model ID or alias for local transcription [default: chosen for you]
     #[arg(long, value_name = "ID", conflicts_with_all = ["info", "chapters"])]
     pub model: Option<String>,
+
+    /// Transcribe audio longer than the automatic duration limit
+    #[arg(long, conflicts_with_all = ["info", "chapters"])]
+    pub transcribe: bool,
 
     /// Print one JSON document; failures become JSON on stderr
     #[arg(long, overrides_with = "no_json")]
@@ -197,6 +201,11 @@ impl Args {
             captions: self.lang.clone(),
             audio: self.audio_lang.clone(),
         }
+    }
+
+    /// Whether cookies were asked for on the command line.
+    pub fn has_cookie_flags(&self) -> bool {
+        self.cookies.is_some() || self.cookies_from_browser.is_some()
     }
 
     pub fn reuse(&self) -> Reuse {

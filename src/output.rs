@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use crate::Error;
 use crate::section::{Section, Window};
-use crate::transcript::{Chapter, Segment, Source, Transcript, paragraphs};
+use crate::transcript::{Chapter, Segment, Transcript, paragraphs};
 use crate::youtube::{Info, Track, TrackKind};
 
 /// `raw` says the section holds original caption text.
@@ -67,21 +67,20 @@ pub fn markdown(
         };
         let _ = writeln!(out, "\n## {heading}\n\n{text}");
     }
+    // Only a recording can have none: captions without text are an error.
+    if section.segments.is_empty() {
+        out.push_str("\n## Transcript\n\nNo speech was detected.\n");
+    }
     if let Some(start) = section.continuation_time {
         let end = if window.end.is_finite() {
             format!(" --end {}", window.end)
         } else {
             String::new()
         };
-        let next = if transcript.source == Source::LocalTranscription {
-            // --start is rejected for files.
-            "Raise the limit to see more.".to_owned()
-        } else {
-            format!(
-                "Continue with `--start {start}{end}`, keeping options such as --lang, --raw and --max-chars."
-            )
-        };
-        let _ = writeln!(out, "\n> Truncated by --max-chars. {next}");
+        let _ = writeln!(
+            out,
+            "\n> Truncated by --max-chars. Continue with `--start {start}{end}`, keeping options such as --lang, --raw and --max-chars."
+        );
     }
     out
 }
@@ -198,7 +197,7 @@ fn printable(text: &str) -> String {
         .collect()
 }
 
-fn clock(seconds: u64) -> String {
+pub(crate) fn clock(seconds: u64) -> String {
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     if hours > 0 {
         format!("{hours}:{minutes:02}:{seconds:02}")
