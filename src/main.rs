@@ -4,8 +4,8 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use nocap::{
-    Error, ErrorCode, config, json, language, models, output, progress, pull, recommend, remove,
-    setup,
+    Error, ErrorCode, config, input, json, language, models, output, progress, pull, recommend,
+    remove, section, setup,
 };
 
 fn main() -> ExitCode {
@@ -50,19 +50,7 @@ fn run(as_json: &mut bool) -> Result<(), Error> {
             }
         })
     } else {
-        // Clap requires an input when there is no subcommand.
-        nocap::retrieve(
-            args.input.as_deref().unwrap_or_default(),
-            &config.auth,
-            &args.languages(),
-        )
-        .map(|transcript| {
-            if *as_json {
-                json::transcript(&transcript, args.raw)
-            } else {
-                output::markdown(&transcript, args.raw, config.output.timestamps)
-            }
-        })
+        transcript(&args, &config, *as_json)
     };
     progress::finish();
     print(&result?)
@@ -99,6 +87,33 @@ fn run_models(command: cli::Models) -> Result<String, Error> {
         }
         cli::Models::Remove { model } => remove::remove(&models::resolve(&model)?),
     }
+}
+
+fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Result<String, Error> {
+    // Clap requires an input when there is no subcommand.
+    let input = args.input.as_deref().unwrap_or_default();
+    let selection = args.navigation.selection();
+    selection.check(input::parse(input)?.linked_time)?;
+    let transcript = nocap::retrieve(input, &config.auth, &args.languages())?;
+
+    let window = selection.window(&transcript.chapters, transcript.linked_time)?;
+    let segments = if args.raw {
+        &transcript.raw_segments
+    } else {
+        &transcript.segments
+    };
+    let section = section::cut(segments, window, selection.max_chars)?;
+    Ok(if as_json {
+        json::transcript(&transcript, &section)
+    } else {
+        output::markdown(
+            &transcript,
+            window,
+            &section,
+            args.raw,
+            config.output.timestamps,
+        )
+    })
 }
 
 fn print(result: &str) -> Result<(), Error> {

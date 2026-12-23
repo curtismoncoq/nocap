@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 use nocap::config::Config;
 use nocap::recommend::Preference;
+use nocap::section::{Selection, parse_time};
 use nocap::youtube::Languages;
 use nocap::{Credentials, Error, ErrorCode};
 
@@ -22,11 +23,11 @@ pub struct Args {
     pub input: Option<String>,
 
     /// Show metadata, chapters and tracks without downloading media
-    #[arg(long, conflicts_with_all = ["chapters", "timestamps", "raw"])]
+    #[arg(long, conflicts_with_all = ["chapters", "timestamps", "raw", "Navigation"])]
     pub info: bool,
 
     /// List the video's chapters
-    #[arg(long, conflicts_with_all = ["timestamps", "raw"])]
+    #[arg(long, conflicts_with_all = ["timestamps", "raw", "Navigation"])]
     pub chapters: bool,
 
     /// Print one JSON document; failures become JSON on stderr
@@ -57,6 +58,9 @@ pub struct Args {
     #[arg(long, value_name = "CODE", conflicts_with_all = ["info", "chapters"])]
     audio_lang: Option<String>,
 
+    #[command(flatten)]
+    pub navigation: Navigation,
+
     /// Suppress progress; errors are still reported
     #[arg(long)]
     pub quiet: bool,
@@ -75,6 +79,42 @@ pub struct Args {
 
     #[command(subcommand)]
     pub command: Option<Command>,
+}
+
+/// Which part of the transcript to print.
+#[derive(clap::Args)]
+pub struct Navigation {
+    /// Start here: seconds, MM:SS or HH:MM:SS of the original video
+    #[arg(long, value_name = "T", value_parser = parse_time)]
+    start: Option<f64>,
+
+    /// Stop before this time
+    #[arg(long, value_name = "T", value_parser = parse_time)]
+    end: Option<f64>,
+
+    /// Print one chapter, numbered from 1; to continue it, use the printed --start and --end
+    #[arg(long, value_name = "N", conflicts_with_all = ["start", "end", "from_url_time"])]
+    chapter: Option<usize>,
+
+    /// Start at the time in the link
+    #[arg(long, conflicts_with = "start")]
+    from_url_time: bool,
+
+    /// Limit the transcript text to N characters and say where to continue
+    #[arg(long, value_name = "N", value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+    max_chars: Option<usize>,
+}
+
+impl Navigation {
+    pub fn selection(&self) -> Selection {
+        Selection {
+            start: self.start,
+            end: self.end,
+            chapter: self.chapter,
+            from_url_time: self.from_url_time,
+            max_chars: self.max_chars,
+        }
+    }
 }
 
 #[derive(Subcommand)]

@@ -3,10 +3,18 @@
 use std::fmt::Write;
 
 use crate::Error;
-use crate::transcript::{Chapter, Transcript, paragraphs};
+use crate::section::{Section, Window};
+use crate::transcript::{Chapter, Segment, Transcript, paragraphs};
 use crate::youtube::{Info, Track, TrackKind};
 
-pub fn markdown(transcript: &Transcript, raw: bool, timestamps: bool) -> String {
+/// `raw` says the section holds original caption text.
+pub fn markdown(
+    transcript: &Transcript,
+    window: Window,
+    section: &Section,
+    raw: bool,
+    timestamps: bool,
+) -> String {
     let title = transcript.title.as_deref().unwrap_or(&transcript.video_id);
     let fields = [
         ("Channel", transcript.channel.as_deref().map(one_line)),
@@ -19,7 +27,6 @@ pub fn markdown(transcript: &Transcript, raw: bool, timestamps: bool) -> String 
     ];
     let mut out = header(title, fields);
 
-    let _ = writeln!(out, "\n## Transcript");
     let timed = |start: f64, text: String| {
         if timestamps {
             format!("[{}] {text}", clock(start as u64))
@@ -27,21 +34,45 @@ pub fn markdown(transcript: &Transcript, raw: bool, timestamps: bool) -> String 
             text
         }
     };
-    let text = if raw {
-        let segments: Vec<String> = transcript
-            .raw_segments
-            .iter()
-            .map(|segment| timed(segment.start, printable(&segment.text)))
-            .collect();
-        segments.join("\n")
-    } else {
-        let paragraphs: Vec<String> = paragraphs(&transcript.segments)
-            .into_iter()
-            .map(|paragraph| timed(paragraph.start, one_line(&paragraph.text)))
-            .collect();
-        paragraphs.join("\n\n")
+    // Text running into the window belongs to the chapter the window opens in.
+    let chapter = |segment: &Segment| {
+        let at = segment.start.max(window.start);
+        transcript.chapters.iter().rposition(|c| c.start <= at)
     };
-    let _ = writeln!(out, "\n{text}");
+    for group in section.segments.chunk_by(|a, b| chapter(a) == chapter(b)) {
+        let heading = match chapter(&group[0]) {
+            Some(index) => match one_line(&transcript.chapters[index].title) {
+                title if title.is_empty() => format!("Chapter {}", index + 1),
+                title => title,
+            },
+            None => "Transcript".to_owned(),
+        };
+        let text = if raw {
+            let segments: Vec<String> = group
+                .iter()
+                .map(|segment| timed(segment.start, printable(&segment.text)))
+                .collect();
+            segments.join("\n")
+        } else {
+            let paragraphs: Vec<String> = paragraphs(group)
+                .into_iter()
+                .map(|paragraph| timed(paragraph.start, one_line(&paragraph.text)))
+                .collect();
+            paragraphs.join("\n\n")
+        };
+        let _ = writeln!(out, "\n## {heading}\n\n{text}");
+    }
+    if let Some(start) = section.continuation_time {
+        let end = if window.end.is_finite() {
+            format!(" --end {}", window.end)
+        } else {
+            String::new()
+        };
+        let _ = writeln!(
+            out,
+            "\n> Truncated by --max-chars. Continue with `--start {start}{end}`."
+        );
+    }
     out
 }
 

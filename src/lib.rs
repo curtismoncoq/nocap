@@ -15,6 +15,7 @@ pub mod progress;
 pub mod pull;
 pub mod recommend;
 pub mod remove;
+pub mod section;
 pub mod setup;
 pub mod transcript;
 pub mod youtube;
