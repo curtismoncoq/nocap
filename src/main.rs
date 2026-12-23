@@ -100,7 +100,12 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
     let transcript = match input::local_path(input) {
         Some(path) => {
             check_local(&selection, &languages)?;
-            local::transcribe(path, args.model.as_deref(), languages.captions.as_deref())?
+            local::transcribe(
+                path,
+                args.model.as_deref(),
+                languages.captions.as_deref(),
+                config,
+            )?
         }
         None => {
             let linked_time = input::parse(input)?.linked_time;

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::{Error, ErrorCode, hub};
+use crate::{Error, ErrorCode, hub, language};
 
 /// The catalog models nocap offers, each with its alias. The aliases are
 /// nocap's own: the Handy catalog and transcribe.cpp define none.
@@ -159,7 +159,7 @@ fn parse(text: &str) -> Result<Catalog, Error> {
             error_percent: results
                 .accuracy
                 .into_iter()
-                .map(|(language, cell)| (language, cell.error))
+                .map(|(code, cell)| (language::advertised(&code).to_owned(), cell.error))
                 .collect(),
             speed: results.performance,
         });
@@ -195,13 +195,15 @@ pub fn resolve(name: &str) -> Result<Model, Error> {
         .models
         .into_iter()
         .find(|model| model.id == name || model.aliases.contains(&name))
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::InvalidInput,
-                format!("unknown model: {name}"),
-                "Run `nocap models list` for the model IDs and aliases.",
-            )
-        })
+        .ok_or_else(|| unknown(name))
+}
+
+pub(crate) fn unknown(name: &str) -> Error {
+    Error::new(
+        ErrorCode::InvalidInput,
+        format!("unknown model: {name}"),
+        "Run `nocap models list` for the model IDs and aliases.",
+    )
 }
 
 /// The output of `models list`.

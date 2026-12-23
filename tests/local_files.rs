@@ -289,7 +289,6 @@ fn reports_what_is_missing_before_loading_anything() {
     }
     let with_model = ["--model", NANO, "team call.m4a"];
 
-    check(&["team call.m4a"], |_| {}, 2, "INVALID_INPUT", "--model ID");
     check(
         &["--model", "nope", "team call.m4a"],
         |_| {},
@@ -306,7 +305,15 @@ fn reports_what_is_missing_before_loading_anything() {
     );
     check(
         &with_model,
-        |sandbox| fs::remove_dir_all(sandbox.path("hf")).unwrap(),
+        |sandbox| {
+            fs::remove_dir_all(sandbox.path("hf")).unwrap();
+            fs::create_dir(sandbox.path("config/nocap")).unwrap();
+            fs::write(
+                sandbox.path("config/nocap/config.toml"),
+                "[models]\nauto_download = false\n",
+            )
+            .unwrap();
+        },
         5,
         "MODEL_UNAVAILABLE",
         "nocap models pull cohere-transcribe-2.0-nano",

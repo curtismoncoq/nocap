@@ -25,7 +25,17 @@ pub fn code(text: &str) -> Option<String> {
         "iw" => "he".to_owned(),
         "in" => "id".to_owned(),
         "ji" => "yi".to_owned(),
-        _ => primary,
+        _ => advertised(&primary).to_owned(),
     };
     models::knows_language(&primary).then_some(primary)
+}
+
+/// The code models advertise, for one they are measured under.
+pub(crate) fn advertised(code: &str) -> &str {
+    match code {
+        "nb" => "no",
+        "jv" => "jw",
+        "fil" => "tl",
+        _ => code,
+    }
 }

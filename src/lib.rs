@@ -1,6 +1,7 @@
 //! Core of nocap. Nothing here depends on argument parsing.
 
 pub mod access;
+pub mod choose;
 pub mod cleanup;
 pub mod config;
 pub mod error;
@@ -19,6 +20,7 @@ pub mod recommend;
 pub mod remove;
 pub mod section;
 pub mod setup;
+mod tag;
 pub mod temp;
 pub mod transcript;
 pub mod youtube;
