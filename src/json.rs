@@ -157,6 +157,11 @@ fn inspection(
     })
 }
 
+/// Something the caller should know about a successful run, for stderr.
+pub fn notice(message: &str) -> String {
+    line(&serde_json::json!({ "notice": { "message": message } }))
+}
+
 pub fn error(error: &Error) -> String {
     line(&Failure {
         error: Details {

@@ -60,7 +60,7 @@ fn failures_are_structured_json_on_stderr() {
     let sandbox = Sandbox::with_fixture("talk");
     sandbox.fake("info.json", r#"{"language": "en"}"#);
 
-    let run = sandbox.run(&["--json", URL]);
+    let run = sandbox.run(&["--json", "--captions-only", URL]);
 
     assert_eq!(run.code, 3);
     let error = json_error(&run);
@@ -131,7 +131,7 @@ fn quiet_suppresses_progress_but_not_errors() {
 
     sandbox.fake("captions.en.json3", r#"{"events": []}"#);
     sandbox.fake("auto.en-orig.json3", r#"{"events": []}"#);
-    let run = sandbox.run(&["--quiet", "--no-cache", URL]);
+    let run = sandbox.run(&["--quiet", "--no-cache", "--captions-only", URL]);
 
     assert_eq!(run.code, 3);
     assert_eq!(run.stdout, "");

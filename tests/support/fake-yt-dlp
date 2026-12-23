@@ -5,6 +5,7 @@
 #   info.json             printed for a metadata request
 #   captions.<lang>.json3 copied into --paths for a subtitle request
 #   auto.<lang>.json3     the same for an automatic caption request
+#   media.<format id>     copied into --paths for an audio request
 #   stderr, exit          optional: fail with this message and status
 #   attempt.<n>.stderr, attempt.<n>.exit
 #                         the same, for the nth invocation only
@@ -31,13 +32,14 @@ while [ -f "$dir/hold" ] && printf '%s ' "$@" | grep -qF -- "$(cat "$dir/hold")"
 [ -f "$dir/exit" ] && exit "$(cat "$dir/exit")"
 [ -f "$dir/attempt.$n.exit" ] && exit "$(cat "$dir/attempt.$n.exit")"
 
-paths= lang= load= cookies= previous= name=captions
+paths= lang= load= cookies= format= previous= name=captions
 for arg in "$@"; do
     case $previous in
         --paths) paths=$arg ;;
         --sub-langs) lang=$arg ;;
         --load-info-json) load=$arg ;;
         --cookies) cookies=$arg ;;
+        --format) format=$arg ;;
     esac
     [ "$arg" = --write-auto-subs ] && name=auto
     previous=$arg
@@ -53,6 +55,10 @@ while [ -e "$dir/hang" ] || [ -e "$dir/hang.$n" ]; do sleep 0.01; done
 
 if [ -z "$load" ]; then
     exec cat "$dir/info.json"
+fi
+if [ -n "$format" ]; then
+    [ ! -f "$dir/media.$format" ] || cp "$dir/media.$format" "$paths/audio.media"
+    exit 0
 fi
 if [ -f "$dir/$name.$lang.json3" ]; then
     cp "$dir/$name.$lang.json3" "$paths/$name.$lang.json3"

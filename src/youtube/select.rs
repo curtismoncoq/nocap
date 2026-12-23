@@ -237,8 +237,8 @@ fn dubbed(
         Error::new(
             ErrorCode::NoCaptions,
             format!("the {name} audio track has no captions of its own speech"),
-            "Drop `--audio-lang` for the original captions. \
-             Transcribing YouTube audio is not supported yet.",
+            "Drop `--audio-lang` for the original captions, \
+             or `--captions-only` to transcribe this track.",
         )
     };
     match candidates {

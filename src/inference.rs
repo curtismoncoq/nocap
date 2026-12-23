@@ -85,6 +85,7 @@ impl Engine {
     pub fn load(weights: &Path) -> Result<Self, Error> {
         #[cfg(debug_assertions)]
         if let Some(path) = substitute::path() {
+            substitute::loaded(&path);
             return Ok(Self(Loaded::Substitute(substitute::Engine {
                 path,
                 runs: 0,

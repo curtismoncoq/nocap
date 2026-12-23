@@ -31,13 +31,17 @@ pub struct Args {
     #[arg(long, conflicts_with_all = ["timestamps", "raw", "Navigation"])]
     pub chapters: bool,
 
-    /// Speech model ID or alias for local transcription [default: chosen for you]
+    /// Speech model ID or alias for transcription; does not by itself skip captions [default: chosen for you]
     #[arg(long, value_name = "ID", conflicts_with_all = ["info", "chapters"])]
     pub model: Option<String>,
 
-    /// Transcribe audio longer than the automatic duration limit
+    /// Transcribe even if there are captions, and however long the audio is
     #[arg(long, conflicts_with_all = ["info", "chapters"])]
     pub transcribe: bool,
+
+    /// Read captions only; never download audio or transcribe
+    #[arg(long, conflicts_with_all = ["transcribe", "info", "chapters"])]
+    pub captions_only: bool,
 
     /// Print one JSON document; failures become JSON on stderr
     #[arg(long, overrides_with = "no_json")]
@@ -59,7 +63,7 @@ pub struct Args {
     #[arg(long)]
     pub raw: bool,
 
-    /// Read captions in this language; an existing translation only by its exact code
+    /// Read captions in this language, or say it is what is spoken; never translates
     #[arg(long, value_name = "CODE", conflicts_with_all = ["info", "chapters"])]
     lang: Option<String>,
 

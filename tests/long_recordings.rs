@@ -397,21 +397,6 @@ fn reads_the_default_audio_stream_and_needs_one() {
     );
 }
 
-#[test]
-fn transcribe_is_refused_for_a_youtube_link() {
-    let sandbox = sandbox(json!({}));
-
-    let run = run(&sandbox, &["--transcribe", "dQw4w9WgXcQ"]);
-
-    assert_eq!((run.code, run.stdout.as_str()), (2, ""));
-    assert!(
-        run.stderr.contains("cannot be transcribed yet"),
-        "{}",
-        run.stderr
-    );
-    assert!(sandbox.calls().is_empty());
-}
-
 /// The real tools, if this machine has them.
 fn installed(tool: &str) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)

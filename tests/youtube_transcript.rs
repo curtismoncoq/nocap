@@ -127,7 +127,7 @@ fn fails_when_there_are_no_usable_captions() {
         r#"{"language": "en", "subtitles": {"de": []}}"#,
     ] {
         sandbox.fake("info.json", info);
-        assert_failure(&sandbox, &[URL], 3, "NO_CAPTIONS");
+        assert_failure(&sandbox, &["--captions-only", URL], 3, "NO_CAPTIONS");
     }
 }
 
@@ -137,7 +137,7 @@ fn fails_when_the_caption_track_has_no_text() {
     sandbox.fake("captions.en.json3", r#"{"events": []}"#);
     sandbox.fake("auto.en-orig.json3", r#"{"events": []}"#);
 
-    assert_failure(&sandbox, &[URL], 3, "NO_CAPTIONS");
+    assert_failure(&sandbox, &["--captions-only", URL], 3, "NO_CAPTIONS");
 }
 
 #[test]
