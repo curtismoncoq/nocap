@@ -32,18 +32,33 @@ fn run() -> Result<(), Error> {
     if !args.quiet && !args.json {
         progress::enable();
     }
-    // Clap requires an input when there is no subcommand.
-    let transcript = nocap::retrieve(
-        args.input.as_deref().unwrap_or_default(),
-        &args.credentials(),
-    );
-    progress::finish();
-    let transcript = transcript?;
-    print(&if args.json {
-        json::transcript(&transcript, args.raw)
+    let result = if args.info || args.chapters {
+        nocap::inspect(
+            args.input.as_deref().unwrap_or_default(),
+            &args.credentials(),
+        )
+        .map(|info| match (args.info, args.json) {
+            (true, true) => json::info(&info),
+            (true, false) => output::info(&info),
+            (false, true) => json::chapters(&info),
+            (false, false) => output::chapters(&info),
+        })
     } else {
-        output::markdown(&transcript, args.raw, args.timestamps)
-    })
+        // Clap requires an input when there is no subcommand.
+        nocap::retrieve(
+            args.input.as_deref().unwrap_or_default(),
+            &args.credentials(),
+        )
+        .map(|transcript| {
+            if args.json {
+                json::transcript(&transcript, args.raw)
+            } else {
+                output::markdown(&transcript, args.raw, args.timestamps)
+            }
+        })
+    };
+    progress::finish();
+    print(&result?)
 }
 
 fn print(result: &str) -> Result<(), Error> {

@@ -1,5 +1,7 @@
 //! Metadata and captions through yt-dlp.
 
+mod info;
+
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
@@ -18,6 +20,7 @@ use crate::failure::{self, extraction_failed};
 use crate::input::Video;
 use crate::transcript::{Segment, Source, Transcript};
 use crate::{Error, ErrorCode, progress};
+pub use info::{Info, Track, TrackKind, inspect};
 
 /// Keeps the user's yt-dlp configuration, plugins, cache and cookies out.
 const ISOLATION: &[&str] = &[
@@ -53,6 +56,7 @@ struct Metadata {
     live_status: Option<String>,
     subtitles: Option<BTreeMap<String, IgnoredAny>>,
     automatic_captions: Option<BTreeMap<String, Vec<Format>>>,
+    chapters: Option<Vec<info::RawChapter>>,
 }
 
 #[derive(Deserialize)]
@@ -76,29 +80,7 @@ fn fetch(video: &Video, session: &Session) -> Result<Transcript, Error> {
     let url = video.canonical_url();
     let workdir = tempfile::tempdir().map_err(io_error)?;
 
-    progress::step("Fetching metadata");
-    let mut json = json_document(&yt_dlp(
-        session,
-        // --write-subs writes nothing here, but without it yt-dlp keeps quiet
-        // about captions it had to leave out.
-        ["--dump-single-json", "--write-subs", "--", &url],
-    )?)?;
-    let metadata = Metadata::deserialize(&json)
-        .map_err(|_| extraction_failed("yt-dlp returned unreadable metadata"))?;
-    // With it, yt-dlp answers a failed download by extracting all over again.
-    if let Some(fields) = json.as_object_mut() {
-        fields.remove("webpage_url");
-    }
-    if matches!(
-        metadata.live_status.as_deref(),
-        Some("is_live" | "is_upcoming")
-    ) {
-        return Err(Error::new(
-            ErrorCode::InvalidInput,
-            "ongoing and upcoming streams are not supported",
-            "Try again after the stream has ended.",
-        ));
-    }
+    let (json, metadata) = fetch_metadata(session, &url)?;
 
     let info = workdir.path().join("info.json");
     fs::write(&info, json.to_string()).map_err(io_error)?;
@@ -115,6 +97,7 @@ fn fetch(video: &Video, session: &Session) -> Result<Transcript, Error> {
         linked_time: video.linked_time,
         language: Some(captions.language),
         source: captions.source,
+        chapters: info::chapters(metadata.chapters),
         segments: captions.segments,
         raw_segments: captions.raw_segments,
     })
@@ -208,8 +191,36 @@ fn download(
     parse_json3(&captions)
 }
 
+/// yt-dlp's JSON and parsed metadata of a video that is not streaming.
+fn fetch_metadata(session: &Session, url: &str) -> Result<(serde_json::Value, Metadata), Error> {
+    progress::step("Fetching metadata");
+    let mut json = json_document(&yt_dlp(
+        session,
+        // --write-subs writes nothing here, but without it yt-dlp keeps quiet
+        // about captions it had to leave out.
+        ["--dump-single-json", "--write-subs", "--", url],
+    )?)?;
+    let metadata = Metadata::deserialize(&json)
+        .map_err(|_| extraction_failed("yt-dlp returned unreadable metadata"))?;
+    // With it, yt-dlp answers a failed download by extracting all over again.
+    if let Some(fields) = json.as_object_mut() {
+        fields.remove("webpage_url");
+    }
+    if matches!(
+        metadata.live_status.as_deref(),
+        Some("is_live" | "is_upcoming")
+    ) {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "ongoing and upcoming streams are not supported",
+            "Try again after the stream has ended.",
+        ));
+    }
+    Ok((json, metadata))
+}
+
 /// Codes end up in a yt-dlp pattern and a file name.
-fn safe(code: &str) -> bool {
+fn is_track_code(code: &str) -> bool {
     code != "live_chat"
         && !code.starts_with('-')
         && code
@@ -217,10 +228,11 @@ fn safe(code: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Automatic tracks holding recognised speech. yt-dlp also lists machine
-/// translations (their links ask for one with `tlang`) and HLS copies of human
-/// subtitles (never json3) under `automatic_captions`.
-fn automatic_tracks(metadata: &Metadata) -> Vec<&str> {
+/// The automatic caption tracks that can be read, each with whether it is a
+/// machine translation. Only `json3` entries can be: HLS copies of human
+/// subtitles are listed under `automatic_captions` too. A translation is a
+/// track not labelled `-orig` whose links ask for one with `tlang`.
+fn readable_automatic(metadata: &Metadata) -> impl Iterator<Item = (&str, bool)> {
     let untranslated = |format: &Format| {
         let url = format.url.as_deref().and_then(|url| Url::parse(url).ok());
         url.is_some_and(|url| url.query_pairs().all(|(key, _)| key != "tlang"))
@@ -229,16 +241,23 @@ fn automatic_tracks(metadata: &Metadata) -> Vec<&str> {
         .automatic_captions
         .iter()
         .flatten()
-        .filter(|(code, formats)| {
+        .filter_map(move |(code, formats)| {
             let mut json3 = formats
                 .iter()
                 .filter(|format| format.ext.as_deref() == Some("json3"))
                 .peekable();
-            safe(code)
-                && json3.peek().is_some()
-                && (code.ends_with("-orig") || json3.all(untranslated))
+            (is_track_code(code) && json3.peek().is_some()).then(|| {
+                let translated = !code.ends_with("-orig") && !json3.all(untranslated);
+                (code.as_str(), translated)
+            })
         })
-        .map(|(code, _)| code.as_str())
+}
+
+/// Automatic tracks holding recognised speech.
+fn automatic_tracks(metadata: &Metadata) -> Vec<&str> {
+    readable_automatic(metadata)
+        .filter(|(_, translated)| !translated)
+        .map(|(code, _)| code)
         .collect()
 }
 
@@ -295,7 +314,7 @@ fn human_track(metadata: &Metadata, original: Option<&str>) -> Result<String, Er
         .iter()
         .flat_map(BTreeMap::keys)
         .map(String::as_str)
-        .filter(|code| safe(code))
+        .filter(|code| is_track_code(code))
         .collect();
 
     let Some(original) = original else {

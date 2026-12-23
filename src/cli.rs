@@ -18,6 +18,14 @@ pub struct Args {
     #[arg(required = true)]
     pub input: Option<String>,
 
+    /// Show metadata, chapters and tracks without downloading media
+    #[arg(long, conflicts_with_all = ["chapters", "timestamps", "raw"])]
+    pub info: bool,
+
+    /// List the video's chapters
+    #[arg(long, conflicts_with_all = ["timestamps", "raw"])]
+    pub chapters: bool,
+
     /// Print one JSON document; failures become JSON on stderr
     #[arg(long)]
     pub json: bool,

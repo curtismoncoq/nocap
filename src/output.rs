@@ -3,13 +3,11 @@
 use std::fmt::Write;
 
 use crate::Error;
-use crate::transcript::{Transcript, paragraphs};
+use crate::transcript::{Chapter, Transcript, paragraphs};
+use crate::youtube::{Info, Track, TrackKind};
 
 pub fn markdown(transcript: &Transcript, raw: bool, timestamps: bool) -> String {
-    let mut out = String::new();
     let title = transcript.title.as_deref().unwrap_or(&transcript.video_id);
-    let _ = writeln!(out, "# {}\n", one_line(title));
-
     let fields = [
         ("Channel", transcript.channel.as_deref().map(one_line)),
         ("Published", transcript.published.clone()),
@@ -19,11 +17,7 @@ pub fn markdown(transcript: &Transcript, raw: bool, timestamps: bool) -> String 
         ("URL", Some(transcript.url.clone())),
         ("Linked time", transcript.linked_time.map(clock)),
     ];
-    for (name, value) in fields {
-        if let Some(value) = value.filter(|value| !value.is_empty()) {
-            let _ = writeln!(out, "- {name}: {value}");
-        }
-    }
+    let mut out = header(title, fields);
 
     let _ = writeln!(out, "\n## Transcript");
     let timed = |start: f64, text: String| {
@@ -48,6 +42,77 @@ pub fn markdown(transcript: &Transcript, raw: bool, timestamps: bool) -> String 
         paragraphs.join("\n\n")
     };
     let _ = writeln!(out, "\n{text}");
+    out
+}
+
+pub fn info(info: &Info) -> String {
+    let mut out = chapters(info);
+    let _ = writeln!(out, "\n## Caption tracks\n");
+    if info.captions_withheld {
+        out.push_str("YouTube withheld captions that need a PO token, so some may be missing.\n");
+    }
+    tracks(&mut out, &info.caption_tracks);
+    let _ = writeln!(out, "\n## Audio tracks\n");
+    tracks(&mut out, &info.audio_tracks);
+    out
+}
+
+pub fn chapters(info: &Info) -> String {
+    let title = info.title.as_deref().unwrap_or(&info.video_id);
+    let fields = [
+        ("Channel", info.channel.as_deref().map(one_line)),
+        ("Published", info.published.clone()),
+        ("Duration", info.duration.map(|s| clock(s as u64))),
+        ("Language", info.language.as_deref().map(one_line)),
+        ("URL", Some(info.url.clone())),
+        ("Linked time", info.linked_time.map(clock)),
+    ];
+    let mut out = header(title, fields);
+    let _ = writeln!(out, "\n## Chapters\n");
+    if info.chapters.is_empty() {
+        out.push_str("None.\n");
+    }
+    for (number, Chapter { title, start, end }) in (1..).zip(&info.chapters) {
+        let _ = writeln!(
+            out,
+            "{number}. {}-{} {}",
+            clock(*start as u64),
+            clock(*end as u64),
+            one_line(title)
+        );
+    }
+    out
+}
+
+/// One line per type. Machine translations can number in the hundreds, so
+/// they are only counted.
+fn tracks(out: &mut String, tracks: &[Track]) {
+    if tracks.is_empty() {
+        out.push_str("None.\n");
+    }
+    for group in tracks.chunk_by(|a, b| a.kind == b.kind) {
+        let kind = group[0].kind;
+        let listed = if kind == TrackKind::MachineTranslation {
+            format!("{} languages, listed by `--info --json`", group.len())
+        } else {
+            let ids: Vec<String> = group
+                .iter()
+                .map(|track| one_line(track.id.as_deref().unwrap_or("unnamed")))
+                .collect();
+            ids.join(", ")
+        };
+        let _ = writeln!(out, "- {}: {listed}", kind.as_str());
+    }
+}
+
+/// The title and whichever metadata is known.
+fn header<const N: usize>(title: &str, fields: [(&str, Option<String>); N]) -> String {
+    let mut out = format!("# {}\n\n", one_line(title));
+    for (name, value) in fields {
+        if let Some(value) = value.filter(|value| !value.is_empty()) {
+            let _ = writeln!(out, "- {name}: {value}");
+        }
+    }
     out
 }
 

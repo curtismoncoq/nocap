@@ -3,7 +3,8 @@
 use serde::Serialize;
 
 use crate::Error;
-use crate::transcript::Transcript;
+use crate::transcript::{Chapter, Transcript};
+use crate::youtube::{Info, Track};
 
 #[derive(Serialize)]
 struct Document<'a> {
@@ -25,11 +26,26 @@ struct Document<'a> {
     continuation_time: Option<f64>,
 }
 
+/// The `info` and `chapters` kinds: common metadata and no segments.
 #[derive(Serialize)]
-struct Chapter {
-    title: String,
-    start: f64,
-    end: f64,
+struct Inspection<'a> {
+    version: u32,
+    kind: &'a str,
+    video_id: &'a str,
+    url: &'a str,
+    title: Option<&'a str>,
+    channel: Option<&'a str>,
+    published: Option<&'a str>,
+    duration: Option<f64>,
+    linked_time: Option<u64>,
+    language: Option<&'a str>,
+    chapters: &'a [Chapter],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    caption_tracks: Option<&'a [Track]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    captions_withheld: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio_tracks: Option<&'a [Track]>,
 }
 
 #[derive(Serialize)]
@@ -71,9 +87,9 @@ pub fn transcript(transcript: &Transcript, raw: bool) -> String {
         linked_time: transcript.linked_time,
         language: transcript.language.as_deref(),
         source: transcript.source.as_str(),
-        // Captions involve no model; chapters and truncation do not exist yet.
+        // Captions involve no model; truncation does not exist yet.
         model: None,
-        chapters: &[],
+        chapters: &transcript.chapters,
         segments: segments
             .iter()
             .map(|segment| Segment {
@@ -84,6 +100,45 @@ pub fn transcript(transcript: &Transcript, raw: bool) -> String {
             .collect(),
         truncated: false,
         continuation_time: None,
+    })
+}
+
+pub fn info(info: &Info) -> String {
+    inspection(
+        "info",
+        info,
+        Some(&info.caption_tracks),
+        Some(info.captions_withheld),
+        Some(&info.audio_tracks),
+    )
+}
+
+pub fn chapters(info: &Info) -> String {
+    inspection("chapters", info, None, None, None)
+}
+
+fn inspection(
+    kind: &str,
+    info: &Info,
+    caption_tracks: Option<&[Track]>,
+    captions_withheld: Option<bool>,
+    audio_tracks: Option<&[Track]>,
+) -> String {
+    line(&Inspection {
+        version: 1,
+        kind,
+        video_id: &info.video_id,
+        url: &info.url,
+        title: info.title.as_deref(),
+        channel: info.channel.as_deref(),
+        published: info.published.as_deref(),
+        duration: info.duration,
+        linked_time: info.linked_time,
+        language: info.language.as_deref(),
+        chapters: &info.chapters,
+        caption_tracks,
+        captions_withheld,
+        audio_tracks,
     })
 }
 

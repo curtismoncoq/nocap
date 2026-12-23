@@ -9,6 +9,14 @@ pub struct Segment {
     pub text: String,
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Chapter {
+    pub title: String,
+    /// Seconds from the start of the original video.
+    pub start: f64,
+    pub end: f64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     ManualCaptions,
@@ -39,6 +47,7 @@ pub struct Transcript {
     pub linked_time: Option<u64>,
     pub language: Option<String>,
     pub source: Source,
+    pub chapters: Vec<Chapter>,
     /// Cleaned text, see [`crate::cleanup`].
     pub segments: Vec<Segment>,
     /// The same captions with their original text and timing.

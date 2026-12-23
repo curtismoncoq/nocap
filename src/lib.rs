@@ -16,6 +16,11 @@ pub mod youtube;
 pub use access::Credentials;
 pub use error::{Error, ErrorCode};
 
+/// Metadata, chapters and tracks of one YouTube link or video ID.
+pub fn inspect(input: &str, credentials: &Credentials) -> Result<youtube::Info, Error> {
+    youtube::inspect(&input::parse(input)?, credentials)
+}
+
 /// The transcript of one YouTube link or video ID.
 pub fn retrieve(input: &str, credentials: &Credentials) -> Result<transcript::Transcript, Error> {
     youtube::retrieve(&input::parse(input)?, credentials)
