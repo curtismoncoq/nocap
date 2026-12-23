@@ -17,7 +17,8 @@ PATH=/usr/bin:/bin
 dir=$NOCAP_FAKE_DIR
 
 mkdir -p "$dir/calls"
-n=1
+# Start from the number of earlier calls; mkdir settles races between calls.
+n=$(($(ls "$dir/calls" | wc -l) + 1))
 while ! mkdir "$dir/calls/$n" 2>/dev/null; do n=$((n + 1)); done
 printf '%s\0' "$@" >"$dir/calls/$n/argv"
 
