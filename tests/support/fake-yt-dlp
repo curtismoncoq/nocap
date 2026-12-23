@@ -5,6 +5,13 @@
 #   info.json             printed for a metadata request
 #   captions.<lang>.json3 copied into --paths for a subtitle request
 #   stderr, exit          optional: fail with this message and status
+#   attempt.<n>.stderr, attempt.<n>.exit
+#                         the same, for the nth invocation only
+#   attempt.<n>.stdout    printed before the nth invocation's response
+#
+# A --cookies file is recorded as calls/<n>/cookies, with its path and the
+# permissions of it and its directory, then rewritten as yt-dlp would.
+#   hang                  optional: wait for this file to disappear
 PATH=/usr/bin:/bin
 dir=$NOCAP_FAKE_DIR
 
@@ -14,17 +21,29 @@ while ! mkdir "$dir/calls/$n" 2>/dev/null; do n=$((n + 1)); done
 printf '%s\0' "$@" >"$dir/calls/$n/argv"
 
 [ -f "$dir/stderr" ] && cat "$dir/stderr" >&2
+[ -f "$dir/attempt.$n.stderr" ] && cat "$dir/attempt.$n.stderr" >&2
+[ -f "$dir/attempt.$n.stdout" ] && cat "$dir/attempt.$n.stdout"
 [ -f "$dir/exit" ] && exit "$(cat "$dir/exit")"
+[ -f "$dir/attempt.$n.exit" ] && exit "$(cat "$dir/attempt.$n.exit")"
 
-paths= lang= load= previous=
+paths= lang= load= cookies= previous=
 for arg in "$@"; do
     case $previous in
         --paths) paths=$arg ;;
         --sub-langs) lang=$arg ;;
         --load-info-json) load=$arg ;;
+        --cookies) cookies=$arg ;;
     esac
     previous=$arg
 done
+
+if [ -n "$cookies" ]; then
+    cp "$cookies" "$dir/calls/$n/cookies"
+    printf '%s' "$cookies" >"$dir/calls/$n/cookie-path"
+    ls -ld "$cookies" "${cookies%/*}" | cut -c1-10 >"$dir/calls/$n/cookie-modes"
+    echo '# rewritten' >>"$cookies"
+fi
+while [ -e "$dir/hang" ]; do sleep 0.01; done
 
 if [ -z "$load" ]; then
     exec cat "$dir/info.json"

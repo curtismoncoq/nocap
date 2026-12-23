@@ -20,7 +20,7 @@ fn run() -> Result<(), Error> {
     let Some(args) = cli::parse()? else {
         return Ok(());
     };
-    let transcript = nocap::retrieve(&args.input)?;
+    let transcript = nocap::retrieve(&args.input, &args.credentials())?;
     print(&output::markdown(&transcript))
 }
 
