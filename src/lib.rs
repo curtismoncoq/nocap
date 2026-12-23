@@ -2,17 +2,20 @@
 
 pub mod access;
 pub mod cleanup;
+pub mod config;
 pub mod error;
 mod failure;
 pub mod hub;
 pub mod input;
 pub mod json;
+pub mod language;
 pub mod models;
 pub mod output;
 pub mod progress;
 pub mod pull;
 pub mod recommend;
 pub mod remove;
+pub mod setup;
 pub mod transcript;
 pub mod youtube;
 

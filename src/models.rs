@@ -178,6 +178,17 @@ fn invalid(message: impl Into<String>) -> Error {
     )
 }
 
+/// Whether an offered model supports or is measured on `code`, going by the
+/// built-in catalog even when tests substitute another.
+pub(crate) fn knows_language(code: &str) -> bool {
+    parse(handy_models::CATALOG_JSON).is_ok_and(|catalog| {
+        catalog.models.iter().any(|model| {
+            model.languages.iter().any(|known| known == code)
+                || model.error_percent.contains_key(code)
+        })
+    })
+}
+
 /// The model with this ID or alias.
 pub fn resolve(name: &str) -> Result<Model, Error> {
     catalog()?

@@ -100,22 +100,7 @@ impl Sandbox {
 
     /// Run with stderr connected to a pseudo-terminal and return what it received.
     pub fn stderr_on_terminal(&self, args: &[&str]) -> String {
-        let (mut controller, mut terminal) = (0, 0);
-        // SAFETY: openpty writes two new descriptors, which are then owned here.
-        let (controller, terminal) = unsafe {
-            let status = libc::openpty(
-                &mut controller,
-                &mut terminal,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            );
-            assert_eq!(status, 0, "openpty failed");
-            (
-                OwnedFd::from_raw_fd(controller),
-                OwnedFd::from_raw_fd(terminal),
-            )
-        };
+        let (controller, terminal) = openpty();
         let mut command = self.command();
         command
             .args(args)
@@ -149,5 +134,25 @@ impl Sandbox {
             .map_while(|path| fs::read_to_string(path).ok())
             .map(|argv| argv.split_terminator('\0').map(String::from).collect())
             .collect()
+    }
+}
+
+/// A new pseudo-terminal: the controlling side and the terminal side.
+pub fn openpty() -> (OwnedFd, OwnedFd) {
+    let (mut controller, mut terminal) = (0, 0);
+    // SAFETY: openpty writes two new descriptors, which are then owned here.
+    unsafe {
+        let status = libc::openpty(
+            &mut controller,
+            &mut terminal,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        assert_eq!(status, 0, "openpty failed");
+        (
+            OwnedFd::from_raw_fd(controller),
+            OwnedFd::from_raw_fd(terminal),
+        )
     }
 }

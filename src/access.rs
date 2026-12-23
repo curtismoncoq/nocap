@@ -55,7 +55,7 @@ impl Session {
                     Error::new(
                         ErrorCode::InvalidInput,
                         format!("cannot read the cookie file: {}", error.kind()),
-                        "Pass the path of a Netscape format cookie file to --cookies.",
+                        "Give --cookies or auth.cookies the path of a Netscape format cookie file.",
                     )
                 })?;
                 let (dir, copy) = private_copy(&cookies).map_err(|error| {
