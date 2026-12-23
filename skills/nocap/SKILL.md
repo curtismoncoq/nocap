@@ -21,7 +21,7 @@ The page names a `--start` (`continuation_time` in JSON). Run the same command w
 
 Without `--captions-only`, a video with no usable captions is transcribed on this machine (Apple Silicon only), and a missing speech model of 0.5 to 2.4 GB downloads, silently under `--json` or `--quiet`. Before transcribing, run `nocap models list --json`; unless a model with `"installed": true` lists the spoken language in `languages`, ask the user before going on.
 
-Local files are always transcribed, and again on every run unless the user turned on caching for them: redirect a long one to a file and read that. Transcriptions run one at a time by default, so a command may wait for another; let it.
+Local files are transcribed again on every run unless the configuration sets `local_files = true` under `[cache]`: redirect a long one to a file and read that. Transcriptions run one at a time by default, so a command may wait for another; let it.
 
 A dubbed track (`--audio-lang`) usually has no captions, so it needs transcription. Pass `--lang` when you know what is spoken. Ask before using `--transcribe` on a recording over two hours.
 

@@ -131,23 +131,30 @@ model has to download it again.
 
 ## Caches and privacy
 
-Transcripts of YouTube videos, both captions and nocap's own transcriptions, are
-kept in `~/.cache/nocap/transcripts` (under `XDG_CACHE_HOME` if set). **They
-never expire.** If a video has changed, or you want it transcribed again, pass
-`--refresh`. `--no-cache` neither reads nor writes the cache.
-`nocap cache clear` deletes all transcripts and keeps the models.
+YouTube transcripts are kept in `~/.cache/nocap/transcripts` (under
+`XDG_CACHE_HOME` if set). **They never expire**, whether they came from captions
+or were transcribed here. If a video's captions have changed, pass `--refresh`.
+That includes captions added after nocap transcribed the video: it keeps
+answering with its transcription. `--no-cache` neither reads nor writes the
+cache. `nocap cache clear` deletes all cached transcripts, those of local files
+too, and keeps the models.
 
 A cached transcript also answers later requests for part of it, or in another
-output format. Captions still come first. A cached transcription answers without
-downloading audio or a model, and without going online:
+output format.
 
-- When nocap chooses the model, it reuses a transcription made by any suitable
-  model, even if it would now prefer another. `--model` asks for that model's.
-- A transcription of part of a video answers the same or a narrower part, never
-  a wider one.
+Transcriptions are cached too, and captions still come first: for a YouTube
+video, a cached transcription answers only if there are no captions to use, or
+with `--transcribe`. It needs no audio or model download. It is kept separately
+for each model, audio track and `--lang` value. With `--model`, or a route for
+the language, only that model's transcription is reused. When nocap chooses the
+model, it reuses the newest one made by any suitable model, even if it would now
+prefer another; `--refresh` transcribes again. A cached part answers requests
+for the same or a narrower part, never a wider one.
 
 Local files are not cached unless you set `local_files = true` under `[cache]`.
-nocap then checks that a file has not changed before reusing its transcript.
+Without it every run transcribes again, and `--refresh` on a file is
+`INVALID_INPUT`. With it, nocap checks that a file has not changed before reusing
+its transcript.
 
 ### Cookies
 
@@ -271,7 +278,9 @@ or by `nocap models list`, which can take a while.
 - YouTube stopped working: update `yt-dlp` (`brew upgrade yt-dlp`), then check
   that `deno` is installed.
 - A transcript looks out of date or wrong: add `--refresh`.
-- `YouTube refused the audio download`: nocap has already tried new links. Try
-  again in a few minutes; if it keeps failing, update `yt-dlp`.
+- `EXTRACTION_FAILED`, "YouTube refused the audio download": YouTube sometimes
+  refuses an audio link it has just given out. nocap fetches a new one at most
+  twice before failing; try again in a few minutes, and if it keeps failing,
+  update `yt-dlp`.
 - A model download was interrupted: run the same command again; it resumes.
 - Captions are poor: add `--transcribe` (Apple Silicon).
