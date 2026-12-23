@@ -26,8 +26,8 @@ use crate::transcript::{Segment, Source, Transcript};
 use crate::{Error, ErrorCode, progress, temp};
 pub use info::{Info, Track, TrackKind, inspect};
 pub use select::Languages;
-pub use speech::{Inference, Options};
 use speech::Pending;
+pub use speech::{Inference, Options};
 
 /// Keeps the user's yt-dlp configuration, plugins, cache and cookies out.
 const ISOLATION: &[&str] = &[
@@ -95,7 +95,13 @@ pub fn retrieve(
     };
     let found = match &cache {
         Some(cache) => cache.share(
-            &[languages.captions.as_deref(), languages.audio.as_deref()],
+            &[
+                languages.captions.as_deref(),
+                languages.audio.as_deref(),
+                // Missing captions fail only this kind, and waiters share
+                // failures.
+                (options.inference == Inference::Forbidden).then_some("captions only"),
+            ],
             reuse == Reuse::Refresh,
             || reuse::cached(cache, video, languages).map(|t| Found::Captions(Box::new(t))),
             extract,

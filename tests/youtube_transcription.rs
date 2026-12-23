@@ -8,6 +8,9 @@ mod support;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use support::{Run, Sandbox};
@@ -96,17 +99,19 @@ fn sandbox(video: &Value) -> Sandbox {
     sandbox
 }
 
-fn run(sandbox: &Sandbox, args: &[&str]) -> Run {
-    let output = sandbox
-        .command()
+fn command(sandbox: &Sandbox) -> Command {
+    let mut command = sandbox.command();
+    command
         .env(
             "NOCAP_TEST_CATALOG",
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/models/catalog.json"),
         )
-        .env("NOCAP_TEST_INFERENCE", sandbox.path("fake/engine.json"))
-        .args(args)
-        .output()
-        .unwrap();
+        .env("NOCAP_TEST_INFERENCE", sandbox.path("fake/engine.json"));
+    command
+}
+
+fn run(sandbox: &Sandbox, args: &[&str]) -> Run {
+    let output = command(sandbox).args(args).output().unwrap();
     Run {
         code: output.status.code().expect("nocap was killed by a signal"),
         stdout: String::from_utf8(output.stdout).unwrap(),
@@ -182,7 +187,6 @@ fn a_video_without_captions_is_transcribed() {
     // The smallest adequate format, neither the poorest nor a compressed copy.
     assert_eq!(downloads(&sandbox), ["249"]);
     assert_eq!(temporary_files(&sandbox), 0);
-    assert!(!sandbox.path("cache/nocap").exists() || cached(&sandbox).is_empty());
 }
 
 /// The names of the cached transcripts.
@@ -316,7 +320,9 @@ fn announces_the_fallback() {
     let run = run(&sandbox, &[URL]);
 
     assert!(
-        run.stderr.contains("No usable captions") && run.stderr.contains("Fetching audio"),
+        ["No usable captions", "Fetching audio", "Loading the model"]
+            .iter()
+            .all(|step| run.stderr.contains(step)),
         "{}",
         run.stderr
     );
@@ -327,7 +333,8 @@ fn announces_the_fallback() {
 fn lang_without_a_caption_track_hints_at_speech_that_may_be_in_it() {
     let german_subtitles = with(json!({ "subtitles": { "de": [] } }));
     let unknown = with(json!({ "language": null }));
-    let unlabelled = with(json!({ "language": null, "formats": [format("251", None, 50.0, false)] }));
+    let unlabelled =
+        with(json!({ "language": null, "formats": [format("251", None, 50.0, false)] }));
     for (video, flags, hinted) in [
         (video(), &["--lang", "en"][..], "en"),
         (video(), &["--lang", "en-GB"], "en"),
@@ -335,7 +342,11 @@ fn lang_without_a_caption_track_hints_at_speech_that_may_be_in_it() {
         (unknown, &["--lang", "en"], "en"),
         (unlabelled, &["--lang", "fr"], "fr"),
         (dubbed(), &["--audio-lang", "fr", "--lang", "fr"], "fr"),
-        (dubbed(), &["--audio-lang", "en-US", "--lang", "en-GB"], "en"),
+        (
+            dubbed(),
+            &["--audio-lang", "en-US", "--lang", "en-GB"],
+            "en",
+        ),
         (video(), &["--transcribe", "--lang", "en"], "en"),
     ] {
         let sandbox = sandbox(&video);
@@ -359,8 +370,16 @@ fn speech_known_to_be_in_another_language_is_never_transcribed() {
         (empty_translation, &["--lang", "fr"], "NO_CAPTIONS"),
         (german, &["--lang", "de"], "NO_CAPTIONS"),
         (dubbed(), &["--lang", "fr"], "LANGUAGE_UNAVAILABLE"),
-        (dubbed(), &["--audio-lang", "fr", "--lang", "en"], "LANGUAGE_UNAVAILABLE"),
-        (video(), &["--transcribe", "--lang", "fr"], "LANGUAGE_UNAVAILABLE"),
+        (
+            dubbed(),
+            &["--audio-lang", "fr", "--lang", "en"],
+            "LANGUAGE_UNAVAILABLE",
+        ),
+        (
+            video(),
+            &["--transcribe", "--lang", "fr"],
+            "LANGUAGE_UNAVAILABLE",
+        ),
     ] {
         let sandbox = sandbox(&video);
         sandbox.fake("captions.de.json3", r#"{"events": []}"#);
@@ -384,10 +403,16 @@ fn an_ambiguous_original_language_is_not_transcribed_unasked() {
 
     let error = assert_failed(&sandbox, &[], 3, "LANGUAGE_UNAVAILABLE");
 
-    assert!(error.contains("--lang") && error.contains("--transcribe"), "{error}");
+    assert!(
+        error.contains("--lang") && error.contains("--transcribe"),
+        "{error}"
+    );
     assert_eq!(downloads(&sandbox), Vec::<String>::new());
     let forced = document(&sandbox, &["--transcribe", "--model", NANO]);
-    assert_eq!(forced["audio_track"], json!({ "id": null, "type": "original" }));
+    assert_eq!(
+        forced["audio_track"],
+        json!({ "id": null, "type": "original" })
+    );
 }
 
 #[test]
@@ -500,7 +525,12 @@ fn nothing_is_downloaded_when_a_check_fails() {
         (video(), &["--start", "5"], 2, "INVALID_INPUT"),
         (video(), &["--chapter", "3"], 2, "INVALID_INPUT"),
         (video(), &["--model", "nonesuch"], 2, "INVALID_INPUT"),
-        (video(), &["--transcribe", "--model", "whisper-large-v3-turbo"], 5, "MODEL_UNAVAILABLE"),
+        (
+            video(),
+            &["--transcribe", "--model", "whisper-large-v3-turbo"],
+            5,
+            "MODEL_UNAVAILABLE",
+        ),
     ] {
         let sandbox = sandbox(&video);
         fs::create_dir_all(sandbox.path("config/nocap")).unwrap();
@@ -554,7 +584,9 @@ fn audio_download_failures_are_classified_retried_and_private() {
         for attempt in 2..=4 {
             sandbox.fail_attempt(
                 attempt,
-                &format!("ERROR: unable to download video data: {stderr} https://signed.invalid/secret\n"),
+                &format!(
+                    "ERROR: unable to download video data: {stderr} https://signed.invalid/secret\n"
+                ),
             );
         }
 
@@ -569,9 +601,16 @@ fn audio_download_failures_are_classified_retried_and_private() {
 #[test]
 fn the_audio_download_uses_the_session_and_stays_whole() {
     let sandbox = sandbox(&video());
-    fs::write(sandbox.path("work/cookies.txt"), "# Netscape HTTP Cookie File\n").unwrap();
+    fs::write(
+        sandbox.path("work/cookies.txt"),
+        "# Netscape HTTP Cookie File\n",
+    )
+    .unwrap();
 
-    document(&sandbox, &["--cookies", "cookies.txt", "--start", "1", "--end", "3"]);
+    document(
+        &sandbox,
+        &["--cookies", "cookies.txt", "--start", "1", "--end", "3"],
+    );
 
     let calls = sandbox.calls();
     let download = calls.last().unwrap();
@@ -581,7 +620,10 @@ fn the_audio_download_uses_the_session_and_stays_whole() {
         "--abort-on-unavailable-fragments",
         "--load-info-json",
     ] {
-        assert!(download.iter().any(|arg| arg == flag), "{flag} in {download:?}");
+        assert!(
+            download.iter().any(|arg| arg == flag),
+            "{flag} in {download:?}"
+        );
     }
     assert!(!download.iter().any(|arg| arg == "--download-sections"));
     assert_eq!(temporary_files(&sandbox), 0);
@@ -658,13 +700,129 @@ fn a_model_that_captions_made_unnecessary_is_mentioned() {
 
         assert_eq!((plain.code, structured.code), (0, 0), "{}", plain.stderr);
         assert!(
-            plain.stderr.starts_with("note: --model was not used") && plain.stderr.contains("--transcribe"),
+            plain.stderr.starts_with("note: --model was not used")
+                && plain.stderr.contains("--transcribe"),
             "{}",
             plain.stderr
         );
         let notice: Value = serde_json::from_str(&structured.stderr).unwrap();
-        assert!(notice["notice"]["message"].as_str().unwrap().contains("--model"));
+        assert!(
+            notice["notice"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("--model")
+        );
     }
     let used = document(&sandbox, &["--transcribe", "--model", NANO]);
     assert_eq!(used["model"], NANO);
+}
+
+/// Sends SIGTERM once `ready`, and waits for nocap to end.
+fn interrupt(sandbox: &Sandbox, ready: &str) {
+    let mut child = command(sandbox)
+        .arg(URL)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !sandbox.path(ready).exists() {
+        assert!(Instant::now() < deadline, "timed out waiting for {ready}");
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(temporary_files(sandbox), 1);
+    let kill = Command::new("/bin/kill")
+        .arg(child.id().to_string())
+        .status()
+        .unwrap();
+    assert!(kill.success());
+    while child.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "nocap did not stop");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_signal_removes_the_audio_being_downloaded_or_transcribed() {
+    let downloading = sandbox(&video());
+    downloading.fake("hang.2", "");
+    interrupt(&downloading, "fake/calls/2/argv");
+    assert_eq!(temporary_files(&downloading), 0);
+
+    let transcribing = sandbox(&video());
+    transcribing.fake("engine.json", r#"{"hang": true}"#);
+    interrupt(&transcribing, "fake/engine.json.heard");
+    assert_eq!(temporary_files(&transcribing), 0);
+}
+
+/// A waiting request is handed the failure of the one ahead of it, which must
+/// not be how a missing caption reaches a run that may transcribe.
+#[test]
+fn a_captions_only_run_does_not_pass_its_failure_to_one_that_may_transcribe() {
+    let sandbox = sandbox(&video());
+    sandbox.fake("hang.1", "");
+    let spawn = |args: &[&str]| {
+        command(&sandbox)
+            .args(args)
+            .arg(URL)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let wait = |ready: &mut dyn FnMut() -> bool| {
+        while !ready() {
+            assert!(Instant::now() < deadline, "timed out");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+
+    let mut forbidding = spawn(&["--captions-only"]);
+    wait(&mut || sandbox.path("fake/calls/1/argv").exists());
+    let mut plain = spawn(&[]);
+    wait(&mut || plain.try_wait().unwrap().is_some());
+
+    assert!(plain.wait().unwrap().success());
+    fs::remove_file(sandbox.path("fake/hang.1")).unwrap();
+    assert_eq!(forbidding.wait().unwrap().code(), Some(3));
+}
+
+/// The rest of what can go wrong before or while captions are chosen.
+#[test]
+fn never_falls_back_when_the_request_itself_cannot_be_met() {
+    let ambiguous_speech = with(json!({ "language": null, "automatic_captions": {
+        "en-orig": [{ "ext": "json3" }], "de-orig": [{ "ext": "json3" }],
+    } }));
+    for (video, flags, status, code) in [
+        (
+            video(),
+            &["--audio-lang", "it"][..],
+            3,
+            "LANGUAGE_UNAVAILABLE",
+        ),
+        (ambiguous_speech, &[], 3, "LANGUAGE_UNAVAILABLE"),
+        (video(), &["--cookies", "nonesuch"], 2, "INVALID_INPUT"),
+        (
+            with(json!({ "live_status": "is_live" })),
+            &[],
+            2,
+            "INVALID_INPUT",
+        ),
+        (
+            with(json!({ "duration": "soon" })),
+            &[],
+            4,
+            "EXTRACTION_FAILED",
+        ),
+    ] {
+        let sandbox = sandbox(&video);
+
+        assert_failed(&sandbox, flags, status, code);
+
+        assert_eq!(downloads(&sandbox), Vec::<String>::new(), "{flags:?}");
+    }
+    let sandbox = sandbox(&video());
+    fs::remove_file(sandbox.path("bin/yt-dlp")).unwrap();
+    assert_failed(&sandbox, &[], 5, "MISSING_DEPENDENCY");
 }

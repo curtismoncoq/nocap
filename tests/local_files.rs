@@ -480,21 +480,6 @@ fn configured_output_applies_to_files_and_configured_cookies_do_not() {
 }
 
 #[test]
-fn model_is_not_ignored_for_a_youtube_link() {
-    let sandbox = sandbox(greeting());
-
-    let run = run(&sandbox, &["--model", NANO, "dQw4w9WgXcQ"]);
-
-    assert_eq!((run.code, run.stdout.as_str()), (2, ""));
-    assert!(
-        run.stderr.contains("--model is only for local files"),
-        "{}",
-        run.stderr
-    );
-    assert!(sandbox.calls().is_empty());
-}
-
-#[test]
 fn an_unrunnable_ffprobe_is_a_missing_dependency() {
     let sandbox = sandbox(greeting());
     fs::remove_file(sandbox.path("bin/ffprobe")).unwrap();

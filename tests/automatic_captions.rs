@@ -132,7 +132,7 @@ fn an_empty_automatic_track_is_missing_captions() {
     let sandbox = Sandbox::with_fixture("rolling");
     sandbox.fake("auto.en-orig.json3", &track(&[]));
 
-    let run = sandbox.run(&["--quiet", URL]);
+    let run = sandbox.run(&["--quiet", "--captions-only", URL]);
 
     assert_eq!((run.code, run.stdout.as_str()), (3, ""));
     assert!(run.stderr.starts_with("error[NO_CAPTIONS]: "));
@@ -157,7 +157,7 @@ fn never_uses_machine_translations_or_other_languages() {
         let sandbox = Sandbox::with_fixture("rolling");
         sandbox.fake("info.json", &info);
 
-        let run = sandbox.run(&["--quiet", URL]);
+        let run = sandbox.run(&["--quiet", "--captions-only", URL]);
 
         assert_eq!(run.code, 3, "{info}");
         assert_eq!(subtitle_calls(&sandbox).len(), 0, "{info}");
@@ -180,7 +180,7 @@ fn ignores_hls_copies_of_human_subtitles_listed_as_automatic() {
             &format!(r#"{{"language": "de", "automatic_captions": {{{tracks}}}}}"#),
         );
 
-        let run = sandbox.run(&["--quiet", URL]);
+        let run = sandbox.run(&["--quiet", "--captions-only", URL]);
 
         assert_eq!(run.code, 3, "{tracks}");
         assert_eq!(subtitle_calls(&sandbox).len(), 0, "{tracks}");

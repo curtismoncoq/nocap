@@ -199,7 +199,10 @@ fn lang_settles_an_unknown_original_language() {
 
     let (status, error) = failure(&two_languages(), &[]);
     assert_eq!(status, 3);
-    assert_eq!(error["hint"], "Choose one with `--lang CODE`.");
+    assert_eq!(
+        error["hint"],
+        "Choose one with `--lang CODE`, or pass --transcribe to transcribe the audio."
+    );
 
     assert_eq!(
         read(&two_languages(), &["--lang", "fr"]),
@@ -242,7 +245,7 @@ fn a_dub_without_recognised_speech_has_no_captions() {
     for code in ["fr", "de", "en-desc"] {
         let sandbox = multilingual();
 
-        let (status, error) = failure(&sandbox, &["--audio-lang", code]);
+        let (status, error) = failure(&sandbox, &["--captions-only", "--audio-lang", code]);
 
         assert_eq!((status, &error["code"]), (3, &json!("NO_CAPTIONS")));
         assert!(
@@ -324,7 +327,7 @@ fn every_id_info_prints_is_accepted() {
     }
     for track in info["audio_tracks"].as_array().unwrap() {
         let id = track["id"].as_str().unwrap();
-        let run = run(&recognised_dub(), &["--audio-lang", id]);
+        let run = run(&recognised_dub(), &["--captions-only", "--audio-lang", id]);
         // A track may have no captions, but it is never unknown.
         assert!(
             run.code == 0 || run.stderr.starts_with("error[NO_CAPTIONS]"),

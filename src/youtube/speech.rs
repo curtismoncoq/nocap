@@ -8,8 +8,8 @@
 
 use std::ffi::OsStr;
 
-use super::{Metadata, about, automatic_tracks, info, original_language, primary, spoken};
 use super::{Languages, Track, TrackKind, extraction_failed, write_info, yt_dlp};
+use super::{Metadata, about, automatic_tracks, info, original_language, primary, spoken};
 use crate::access::Session;
 use crate::config::Config;
 use crate::input::Video;
@@ -135,7 +135,9 @@ pub(super) fn transcribe(
 
     let speech = speech_language(&metadata, Some(&track));
     let transcript = about(video, metadata);
-    let window = options.selection.window(&transcript.chapters, video.linked_time)?;
+    let window = options
+        .selection
+        .window(&transcript.chapters, video.linked_time)?;
     if transcript.duration.is_some_and(|end| window.start >= end) {
         return Err(local::past_the_end());
     }
