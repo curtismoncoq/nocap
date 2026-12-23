@@ -32,7 +32,7 @@ fn sandbox(tools: &[&str]) -> Sandbox {
 fn command(sandbox: &Sandbox) -> Command {
     let mut command = sandbox.command();
     command
-        .env("NOCAP_TEST_ENGINE", sandbox.path("fake/engine"))
+        .env("NOCAP_TEST_INFERENCE", sandbox.path("fake/engine"))
         .env(
             "NOCAP_TEST_CATALOG",
             concat!(

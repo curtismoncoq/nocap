@@ -5,7 +5,7 @@
 #   scripts/notices.sh          rewrite the file
 #   scripts/notices.sh --check  fail if it is out of date
 #
-# Needs cargo-about (the version CI uses is in .github/workflows/ci.yml); set
+# Needs cargo-about (the version CI uses is in .github/workflows/release.yml); set
 # CARGO_ABOUT if it is not on PATH.
 set -eu
 cd "$(dirname "$0")/.."

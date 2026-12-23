@@ -123,7 +123,10 @@ impl Engine {
             Loaded::Substitute(engine) => engine.run(audio, language),
             // A release build for another platform has no engine at all.
             #[cfg(not(any(all(target_os = "macos", target_arch = "aarch64"), debug_assertions)))]
-            _ => Err(unsupported()),
+            _ => {
+                let _ = language;
+                Err(unsupported())
+            }
         }?;
         if output.pieces.is_empty() && !output.text.trim().is_empty() {
             output.pieces.push(Piece {

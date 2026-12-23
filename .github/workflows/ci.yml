@@ -36,6 +36,9 @@ jobs:
             target
           key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo clippy --locked --all-targets -- -D warnings
+      # The only build with neither an engine nor its substitute for tests.
+      - if: runner.os == 'Linux'
+        run: cargo clippy --locked --release -- -D warnings
 
   test:
     strategy:
