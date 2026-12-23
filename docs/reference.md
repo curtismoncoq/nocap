@@ -24,7 +24,7 @@ A path that exists is read as a local file, even if it looks like an ID.
 | `--lang CODE` | Read captions in this language, or say what is spoken. nocap never translates. |
 | `--audio-lang CODE` | Use this audio track. |
 | `--captions-only` | Never download audio or transcribe. |
-| `--transcribe` | Transcribe even if there are captions, and whatever the length. |
+| `--transcribe` | Use a transcription even if there are captions, whatever the length. A cached one counts; add `--refresh` to redo it. |
 | `--model ID` | Use this model to transcribe. Add `--transcribe` to skip captions. |
 | `--json`, `--no-json` | JSON output, or Markdown when the configuration says JSON. |
 | `--timestamps`, `--no-timestamps` | Paragraph times in Markdown, on or off. |
