@@ -2,9 +2,9 @@
 //! exist only in debug builds.
 #![cfg(debug_assertions)]
 
-mod support;
 #[path = "support/stub_hub.rs"]
 mod stub_hub;
+mod support;
 
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -38,7 +38,12 @@ fn assert_installed(sandbox: &Sandbox, run: &Run) {
 }
 
 fn assert_failed(run: &Run, code: i32, error: &str) {
-    assert_eq!((run.code, run.stdout.as_str()), (code, ""), "{}", run.stderr);
+    assert_eq!(
+        (run.code, run.stdout.as_str()),
+        (code, ""),
+        "{}",
+        run.stderr
+    );
     assert!(
         run.stderr.starts_with(&format!("error[{error}]: ")),
         "{}",
@@ -326,10 +331,7 @@ fn never_writes_through_links_that_leave_the_cache() {
         if link == "partial" {
             // The planted link is replaced, never written through.
             assert_installed(&sandbox, &run);
-            assert_eq!(
-                fs::read_to_string(outside.join("victim")).unwrap(),
-                "keep"
-            );
+            assert_eq!(fs::read_to_string(outside.join("victim")).unwrap(), "keep");
         } else {
             assert_failed(&run, 7, "CACHE_ERROR");
             assert!(found.is_empty(), "{link}: {found:?}");

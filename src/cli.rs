@@ -55,6 +55,11 @@ pub enum Models {
         #[arg(long)]
         quiet: bool,
     },
+    /// Delete a model's weights from the Hugging Face Hub cache
+    Remove {
+        /// Model ID or alias, as shown by `nocap models list`
+        model: String,
+    },
 }
 
 /// Whether `--json` was passed, known even when the arguments do not parse.

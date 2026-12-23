@@ -269,7 +269,10 @@ impl<'a> Remote<'a> {
             return Err(corrupt("the download is longer than the catalog says").into());
         }
         if have < size {
-            return Err(Failure::Transient(network("the response ended early"), None));
+            return Err(Failure::Transient(
+                network("the response ended early"),
+                None,
+            ));
         }
         Ok(())
     }

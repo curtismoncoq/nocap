@@ -3,7 +3,7 @@ mod cli;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use nocap::{Error, ErrorCode, json, models, output, progress, pull};
+use nocap::{Error, ErrorCode, json, models, output, progress, pull, remove};
 
 fn main() -> ExitCode {
     let as_json = cli::wants_json();
@@ -38,6 +38,9 @@ fn run() -> Result<(), Error> {
             let path = pull::pull(&model);
             progress::finish();
             return print(&format!("{}: installed at {}\n", model.id, path?.display()));
+        }
+        Some(cli::Command::Models(cli::Models::Remove { model })) => {
+            return print(&remove::remove(&models::resolve(&model)?)?);
         }
         None => {}
     }

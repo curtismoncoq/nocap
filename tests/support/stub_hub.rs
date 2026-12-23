@@ -1,5 +1,6 @@
 //! A local HTTP server standing in for the Hugging Face Hub, and the synthetic
 //! cache it downloads into.
+#![allow(dead_code)] // Each test file uses a different subset.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
