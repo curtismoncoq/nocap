@@ -82,49 +82,95 @@ fn entries(directory: &Path) -> Result<Vec<PathBuf>, Error> {
 }
 
 pub(crate) fn verified(cache: &Path, path: &Path, weights: &Weights) -> io::Result<bool> {
+    match plausible(cache, path, weights)? {
+        Some((target, _)) => Ok(digest(&target)? == weights.sha256),
+        None => Ok(false),
+    }
+}
+
+/// The file `path` stands for, if its place and size allow it to be `weights`.
+fn plausible(
+    cache: &Path,
+    path: &Path,
+    weights: &Weights,
+) -> io::Result<Option<(PathBuf, Metadata)>> {
     // Follows the links, which may pass through the cache's shared blob store;
     // a dangling one is not an installed file.
     let target = match fs::canonicalize(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         result => result?,
     };
     if !target.starts_with(fs::canonicalize(cache)?) {
-        return Ok(false);
+        return Ok(None);
     }
     let metadata = fs::metadata(&target)?;
-    if !metadata.is_file() || metadata.len() != weights.size {
-        return Ok(false);
+    Ok((metadata.is_file() && metadata.len() == weights.size).then_some((target, metadata)))
+}
+
+/// What is known of `weights` in the cache without reading them, best last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Presence {
+    Absent,
+    /// A file of the right size whose recorded SHA-256 is wrong.
+    Damaged,
+    /// A file of the right size that has not been hashed since it last changed.
+    Unverified,
+    Verified,
+}
+
+/// Like [`find`], but never hashes, so it is quick however large the weights.
+pub(crate) fn presence(repository: &str, weights: &Weights) -> Result<Presence, Error> {
+    let cache = cache_dir()?;
+    let snapshots = cache.join(repo_folder(repository)).join("snapshots");
+    let mut best = Presence::Absent;
+    for directory in entries(&snapshots)? {
+        for path in entries(&directory)? {
+            let read = plausible(&cache, &path, weights);
+            let Some((_, metadata)) = read.map_err(|error| unreadable(&path, &error))? else {
+                continue;
+            };
+            best = best.max(match recorded(&metadata) {
+                Some(digest) if digest == weights.sha256 => Presence::Verified,
+                Some(_) => Presence::Damaged,
+                None => Presence::Unverified,
+            });
+        }
     }
-    Ok(digest(&target)? == weights.sha256)
+    Ok(best)
 }
 
 /// The SHA-256 of a file, hashing it only if it changed since last time.
 fn digest(path: &Path) -> io::Result<String> {
     let mut file = File::open(path)?;
     let before = file.metadata()?;
-    let identity = identity(&before);
-    let records = user_cache().map(|cache| cache.join("nocap/verified"));
-    let record = records
-        .as_ref()
-        .map(|dir| dir.join(format!("{}-{}", before.dev(), before.ino())));
-
-    if let Some(text) = record.as_ref().and_then(|r| fs::read_to_string(r).ok())
-        && let Some((recorded, digest)) = text.split_once('\n')
-        && recorded == identity
-    {
-        return Ok(digest.to_owned());
+    if let Some(digest) = recorded(&before) {
+        return Ok(digest);
     }
-
+    let identity = identity(&before);
     let digest = sha256(&mut file)?;
 
     // Remember it only if the file held still. Failing to remember costs
     // nothing but time, so errors are ignored.
     if self::identity(&file.metadata()?) == identity
-        && let (Some(records), Some(record)) = (records, record)
+        && let Some((records, record)) = record(&before)
     {
         let _ = remember(&records, &record, &format!("{identity}\n{digest}"));
     }
     Ok(digest)
+}
+
+/// Where the digest of a file is remembered: the directory and the record.
+fn record(file: &Metadata) -> Option<(PathBuf, PathBuf)> {
+    let records = user_cache()?.join("nocap/verified");
+    let record = records.join(format!("{}-{}", file.dev(), file.ino()));
+    Some((records, record))
+}
+
+/// The digest remembered for the file as it now is.
+fn recorded(file: &Metadata) -> Option<String> {
+    let text = fs::read_to_string(record(file)?.1).ok()?;
+    let (recorded, digest) = text.split_once('\n')?;
+    (recorded == identity(file)).then(|| digest.to_owned())
 }
 
 /// The SHA-256 of everything left to read, in lowercase hex.

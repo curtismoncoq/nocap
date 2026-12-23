@@ -148,6 +148,15 @@ pub enum Command {
     /// Transcripts kept on this computer
     #[command(subcommand)]
     Cache(Cache),
+    /// Check tools, configuration and caches; offline unless --network
+    Doctor {
+        /// Print one JSON document; failures become JSON on stderr
+        #[arg(long)]
+        json: bool,
+        /// Also check that YouTube and the Hugging Face Hub can be reached
+        #[arg(long)]
+        network: bool,
+    },
 }
 
 #[derive(Subcommand)]

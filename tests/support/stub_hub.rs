@@ -82,6 +82,10 @@ impl StubHub {
         Self { url, state }
     }
 
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
     pub fn serve(&self, body: &str) {
         let mut state = self.state.lock().unwrap();
         state.body = body.into();
