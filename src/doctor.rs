@@ -549,7 +549,7 @@ fn transcript_cache() -> Check {
     let count = listed["transcripts"].as_array().map_or(0, Vec::len) as u64;
     let size = listed["size_bytes"].as_u64().unwrap_or(0);
     let summary = format!(
-        "videos: {count}, {}, in {}",
+        "recordings: {count}, {}, in {}",
         models::size(size),
         location.as_deref().unwrap_or_default()
     );
