@@ -1,6 +1,6 @@
 //! Stable error codes and their exit statuses.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ErrorCode {
     InvalidInput,
     InvalidConfig,
@@ -64,7 +64,7 @@ impl ErrorCode {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Error {
     pub code: ErrorCode,
     pub message: String,

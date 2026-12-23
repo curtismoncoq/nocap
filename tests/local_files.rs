@@ -152,7 +152,8 @@ fn json_has_nulls_for_what_a_file_does_not_have() {
             "version": 1, "kind": "transcript", "video_id": null, "url": null,
             "title": "team call.m4a", "channel": null, "published": null,
             "duration": 2.0, "linked_time": null, "language": null,
-            "source": "local_transcription", "model": NANO, "chapters": [],
+            "source": "local_transcription", "model": NANO, "caption_track": null,
+            "audio_track": null, "chapters": [],
             "segments": [{ "start": 0.0, "end": 1.5, "text": "Hello there." }],
             "truncated": false, "continuation_time": null,
         })
@@ -304,7 +305,6 @@ fn reports_what_is_missing_before_loading_anything() {
     }
     let with_model = ["--model", NANO, "team call.m4a"];
 
-    check(&["team call.m4a"], |_| {}, 2, "INVALID_INPUT", "--model ID");
     check(
         &["--model", "nope", "team call.m4a"],
         |_| {},
@@ -321,7 +321,15 @@ fn reports_what_is_missing_before_loading_anything() {
     );
     check(
         &with_model,
-        |sandbox| fs::remove_dir_all(sandbox.path("hf")).unwrap(),
+        |sandbox| {
+            fs::remove_dir_all(sandbox.path("hf")).unwrap();
+            fs::create_dir(sandbox.path("config/nocap")).unwrap();
+            fs::write(
+                sandbox.path("config/nocap/config.toml"),
+                "[models]\nauto_download = false\n",
+            )
+            .unwrap();
+        },
         5,
         "MODEL_UNAVAILABLE",
         "nocap models pull cohere-transcribe-2.0-nano",
@@ -411,6 +419,7 @@ fn rejects_what_a_file_cannot_honour_before_loading_anything() {
         (&["--cookies-from-browser", "firefox"], "--cookies"),
         (&["--start", "1", "--end", "1"], "ends before it starts"),
         (&["--start", "2"], "after the recording ends"),
+        (&["--refresh"], "--refresh"),
     ] {
         let sandbox = sandbox(greeting());
 
@@ -439,7 +448,7 @@ fn max_chars_limits_a_local_transcript_after_inference() {
     assert!(
         markdown
             .stdout
-            .ends_with("\nOne.\n\n> Truncated by --max-chars. Continue with `--start 9`.\n"),
+            .ends_with("\nOne.\n\n> Truncated by --max-chars. Continue with `--start 9`, keeping options such as --lang, --raw and --max-chars.\n"),
         "{}",
         markdown.stdout
     );
@@ -495,4 +504,19 @@ fn an_unrunnable_ffprobe_is_a_missing_dependency() {
     assert_eq!(run.code, 5, "{}", run.stderr);
     assert!(run.stderr.contains("ffprobe"), "{}", run.stderr);
     assert_eq!(heard(&sandbox), None);
+}
+
+#[test]
+fn files_are_neither_read_from_nor_written_to_the_transcript_cache() {
+    let sandbox = sandbox(greeting());
+    for flags in [&[][..], &["--no-cache"]] {
+        sandbox.fake("engine.json", &greeting().to_string());
+        assert_eq!(transcribe(&sandbox, flags).code, 0, "{flags:?}");
+        sandbox.fake("engine.json", &json!({ "text": "Again." }).to_string());
+
+        let again = transcribe(&sandbox, flags);
+
+        assert!(again.stdout.ends_with("\nAgain.\n"), "{}", again.stdout);
+        assert!(!sandbox.path("cache/nocap/transcripts").exists());
+    }
 }

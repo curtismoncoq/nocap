@@ -10,7 +10,7 @@ use std::process::Command;
 
 use serde::Deserialize;
 
-use crate::{Error, ErrorCode, inference, temp};
+use crate::{Error, ErrorCode, inference, tag, temp};
 
 /// Audio given to the engine at once. Its memory use grows with this: Parakeet
 /// takes 0.5 GB for two minutes and 2.6 GB for ten, and up to two minutes it
@@ -27,6 +27,8 @@ pub struct Recording {
     stream: u32,
     /// Seconds, if the file says.
     pub duration: Option<f64>,
+    /// What that stream is tagged as speaking, if that is worth believing.
+    pub language: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -41,6 +43,12 @@ struct Stream {
     index: u32,
     codec_type: Option<String>,
     disposition: Option<Disposition>,
+    tags: Option<Tags>,
+}
+
+#[derive(Deserialize)]
+struct Tags {
+    language: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -60,7 +68,8 @@ pub fn probe(path: &Path) -> Result<Recording, Error> {
         .args(["-v", "error", "-protocol_whitelist", "file,pipe"])
         .args([
             "-show_entries",
-            "format=duration:stream=index,codec_type:stream_disposition=default",
+            "format=duration:stream=index,codec_type:stream_disposition=default\
+             :stream_tags=language",
         ])
         .args(["-of", "json"])
         .arg(input(path));
@@ -80,8 +89,13 @@ pub fn probe(path: &Path) -> Result<Recording, Error> {
         .or_else(|| audio.clone().next())
         .ok_or_else(|| invalid_file("the file has no audio stream"))?;
     let duration = probe.format.and_then(|format| format.duration);
+    let tag = stream
+        .tags
+        .as_ref()
+        .and_then(|tags| tags.language.as_deref());
     Ok(Recording {
         stream: stream.index,
+        language: tag.and_then(tag::believed),
         duration: duration
             .and_then(|seconds| seconds.parse().ok())
             .filter(|seconds: &f64| seconds.is_finite() && *seconds > 0.0),

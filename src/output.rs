@@ -79,7 +79,7 @@ pub fn markdown(
         };
         let _ = writeln!(
             out,
-            "\n> Truncated by --max-chars. Continue with `--start {start}{end}`."
+            "\n> Truncated by --max-chars. Continue with `--start {start}{end}`, keeping options such as --lang, --raw and --max-chars."
         );
     }
     out

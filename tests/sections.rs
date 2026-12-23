@@ -275,13 +275,13 @@ fn truncates_between_segments_and_says_how_to_continue() {
     let run = sandbox.run(&["--quiet", "--max-chars", "12", URL]);
     assert_eq!(
         body(&run),
-        "## Opening\n\nzero. ten.\n\n> Truncated by --max-chars. Continue with `--start 20`.\n"
+        "## Opening\n\nzero. ten.\n\n> Truncated by --max-chars. Continue with `--start 20`, keeping options such as --lang, --raw and --max-chars.\n"
     );
     let chapter = sandbox.run(&["--quiet", "--chapter", "1", "--max-chars", "5", URL]);
     assert!(
         chapter
             .stdout
-            .ends_with("Continue with `--start 10 --end 20`.\n"),
+            .ends_with("Continue with `--start 10 --end 20`, keeping options such as --lang, --raw and --max-chars.\n"),
         "{}",
         chapter.stdout
     );
@@ -456,7 +456,11 @@ fn a_range_of_requested_captions_is_limited_and_continues() {
     assert_eq!(page["continuation_time"], 20.0);
 
     // The same on the original text and on the original audio.
-    let raw = [&range[..], &["13", "--raw", "--audio-lang", "en"]].concat();
+    let raw = [
+        &range[..],
+        &["13", "--raw", "--audio-lang", "en", "--no-cache"],
+    ]
+    .concat();
     sandbox.fake(
         "info.json",
         r#"{"language": "en", "subtitles": {"en": [], "fr": []},
@@ -471,7 +475,7 @@ fn a_range_of_requested_captions_is_limited_and_continues() {
     let run = sandbox.run(&[&["--quiet"], &range[..], &["8", URL]].concat());
     assert!(
         body(&run).ends_with(
-            "[0:10] dix.\n\n> Truncated by --max-chars. Continue with `--start 20 --end 30`.\n"
+            "[0:10] dix.\n\n> Truncated by --max-chars. Continue with `--start 20 --end 30`, keeping options such as --lang, --raw and --max-chars.\n"
         ),
         "{}",
         run.stdout

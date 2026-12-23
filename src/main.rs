@@ -3,6 +3,7 @@ mod cli;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use nocap::cache::Reuse;
 use nocap::section::{self, Section, Selection};
 use nocap::youtube::Languages;
 use nocap::{
@@ -104,10 +105,9 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
                 model: args.model.as_deref(),
                 language: languages.captions.as_deref(),
                 window: selection.window(&[], None)?,
-                max_duration: config.transcription.max_duration,
                 forced: args.transcribe,
             };
-            local::transcribe(path, &request)?
+            local::transcribe(path, &request, config)?
         }
         None => {
             let linked_time = input::parse(input)?.linked_time;
@@ -126,7 +126,7 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
                 ));
             }
             selection.check(linked_time)?;
-            nocap::retrieve(input, &config.auth, &languages)?
+            nocap::retrieve(input, &config.auth, &languages, args.reuse())?
         }
     };
 
@@ -160,12 +160,18 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
 }
 
 /// Selections that a local file cannot honour, rather than ignoring them.
+/// `--no-cache` is not among them: files are never cached, so it holds.
 fn check_local(
     args: &cli::Args,
     selection: &Selection,
     languages: &Languages,
 ) -> Result<(), Error> {
-    let (message, hint) = if args.has_cookie_flags() {
+    let (message, hint) = if args.reuse() == Reuse::Refresh {
+        (
+            "--refresh replaces a cached transcript; local files are never cached",
+            "Leave out --refresh; every run transcribes the file again.",
+        )
+    } else if args.has_cookie_flags() {
         (
             "cookies are only for YouTube; a local file needs none",
             "Leave out --cookies and --cookies-from-browser.",

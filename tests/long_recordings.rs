@@ -264,7 +264,7 @@ fn a_truncated_transcript_says_where_to_continue() {
 
     assert!(
         run.stdout
-            .ends_with("> Truncated by --max-chars. Continue with `--start 9 --end 15`.\n"),
+            .ends_with("> Truncated by --max-chars. Continue with `--start 9 --end 15`, keeping options such as --lang, --raw and --max-chars.\n"),
         "{}",
         run.stdout
     );

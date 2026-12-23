@@ -1,11 +1,11 @@
 //! Transcribing a recording on this machine. Nothing about it is cached.
 
 use std::path::Path;
-use std::time::Duration;
 
+use crate::config::Config;
 use crate::section::Window;
 use crate::transcript::{Source, Transcript};
-use crate::{Error, ErrorCode, audio, inference, language, limit, models, output, progress};
+use crate::{Error, ErrorCode, audio, choose, inference, limit, output, progress};
 
 /// Audio decoded around the selection, in seconds, so that speech running into
 /// it is heard whole.
@@ -13,35 +13,25 @@ const MARGIN: f64 = 10.0;
 
 /// How to transcribe a file.
 pub struct Request<'a> {
-    /// An ID or alias of installed weights.
+    /// An ID or alias, and what is spoken. Without them [`choose`] picks a
+    /// model, which detects the language itself.
     pub model: Option<&'a str>,
-    /// What is spoken; without it the model detects that itself.
     pub language: Option<&'a str>,
     /// Only this part is read, and only segments overlapping it are returned.
     pub window: Window,
-    pub max_duration: Duration,
-    /// Ignore `max_duration`.
+    /// Transcribe even more than the configured maximum duration.
     pub forced: bool,
 }
 
 /// The transcript has no segments if no speech was detected.
-pub fn transcribe(path: &Path, request: &Request) -> Result<Transcript, Error> {
-    // Everything cheap is checked before anything is decoded or loaded.
+pub fn transcribe(path: &Path, request: &Request, config: &Config) -> Result<Transcript, Error> {
+    // Everything cheap is checked before anything is downloaded, loaded or
+    // decoded.
     inference::check_platform()?;
     if !path.is_file() {
         return Err(audio::invalid_file("the input is not a file"));
     }
-    let model = models::resolve(request.model.ok_or_else(|| {
-        Error::new(
-            ErrorCode::InvalidInput,
-            "local files need a speech model",
-            "Pass --model ID; `nocap models list` shows which are installed.",
-        )
-    })?)?;
-    let language = request
-        .language
-        .map(|given| hint(&model, given))
-        .transpose()?;
+    audio::check_ffmpeg()?;
     let recording = audio::probe(path)?;
     let window = request.window;
     if recording.duration.is_some_and(|end| window.start >= end) {
@@ -50,18 +40,20 @@ pub fn transcribe(path: &Path, request: &Request) -> Result<Transcript, Error> {
     limit::check(
         recording.duration,
         window,
-        request.max_duration,
+        config.transcription.max_duration,
         request.forced,
     )?;
     progress::step("Verifying model weights");
-    let weights = model.installed_path()?.ok_or_else(|| {
-        Error::new(
-            ErrorCode::ModelUnavailable,
-            format!("{} is not installed", model.id),
-            format!("Run `nocap models pull {}`.", model.id),
-        )
-    })?;
-    audio::check_ffmpeg()?;
+    let chosen = choose::select(
+        &choose::Request {
+            model: request.model,
+            hint: request.language,
+            audio_language: recording.language.as_deref(),
+        },
+        config,
+    )?;
+    // May download, so it comes after every check.
+    let weights = chosen.weights()?;
 
     progress::step("Loading the model");
     let mut engine = inference::Engine::load(&weights)?;
@@ -76,7 +68,7 @@ pub fn transcribe(path: &Path, request: &Request) -> Result<Transcript, Error> {
             "Transcribing from {}",
             output::clock(start as u64)
         ));
-        joined.add(engine.hear(&samples, language.as_deref())?, start, end);
+        joined.add(engine.hear(&samples, chosen.hint.as_deref())?, start, end);
         decoded = Some(end);
     }
     // A file of unknown length is measured by reading all of it.
@@ -104,29 +96,13 @@ pub fn transcribe(path: &Path, request: &Request) -> Result<Transcript, Error> {
         linked_time: None,
         language: recognition.language,
         source: Source::LocalTranscription,
-        model: Some(model.id),
+        model: Some(chosen.model.id),
         caption_track: None,
         audio_track: None,
         chapters: Vec::new(),
         raw_segments: segments.clone(),
         segments,
     })
-}
-
-/// The code to hint the engine with: exactly one the model advertises.
-fn hint(model: &models::Model, given: &str) -> Result<String, Error> {
-    language::code(given)
-        .filter(|code| model.languages.contains(code))
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::InvalidInput,
-                format!("{} does not support the language {given:?}", model.id),
-                format!(
-                    "Pass --lang with one of {}, or leave it out.",
-                    model.languages.join(", ")
-                ),
-            )
-        })
 }
 
 fn past_the_end() -> Error {

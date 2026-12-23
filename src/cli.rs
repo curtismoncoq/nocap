@@ -4,6 +4,7 @@ use clap::error::ErrorKind;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use nocap::cache::Reuse;
 use nocap::config::Config;
 use nocap::recommend::Preference;
 use nocap::section::{Selection, parse_time};
@@ -30,7 +31,7 @@ pub struct Args {
     #[arg(long, conflicts_with_all = ["timestamps", "raw", "Navigation"])]
     pub chapters: bool,
 
-    /// Speech model ID or alias for local transcription, which must be installed
+    /// Speech model ID or alias for local transcription [default: chosen for you]
     #[arg(long, value_name = "ID", conflicts_with_all = ["info", "chapters"])]
     pub model: Option<String>,
 
@@ -65,6 +66,14 @@ pub struct Args {
     /// Use this audio track; a dub has only the captions recognised from it
     #[arg(long, value_name = "CODE", conflicts_with_all = ["info", "chapters"])]
     audio_lang: Option<String>,
+
+    /// Extract again and replace the cached transcript if that succeeds
+    #[arg(long, conflicts_with_all = ["no_cache", "info", "chapters"])]
+    refresh: bool,
+
+    /// Neither read nor write the transcript cache
+    #[arg(long, conflicts_with_all = ["info", "chapters"])]
+    no_cache: bool,
 
     #[command(flatten)]
     pub navigation: Navigation,
@@ -182,6 +191,16 @@ impl Args {
     /// Whether cookies were asked for on the command line.
     pub fn has_cookie_flags(&self) -> bool {
         self.cookies.is_some() || self.cookies_from_browser.is_some()
+    }
+
+    pub fn reuse(&self) -> Reuse {
+        if self.no_cache {
+            Reuse::Bypass
+        } else if self.refresh {
+            Reuse::Refresh
+        } else {
+            Reuse::Cached
+        }
     }
 
     /// Let the flags given override `config`.

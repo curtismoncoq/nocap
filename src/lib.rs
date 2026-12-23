@@ -2,6 +2,8 @@
 
 pub mod access;
 pub mod audio;
+pub mod cache;
+pub mod choose;
 pub mod cleanup;
 pub mod config;
 pub mod error;
@@ -21,6 +23,7 @@ pub mod recommend;
 pub mod remove;
 pub mod section;
 pub mod setup;
+mod tag;
 pub mod temp;
 pub mod transcript;
 pub mod youtube;
@@ -38,6 +41,7 @@ pub fn retrieve(
     input: &str,
     credentials: &Credentials,
     languages: &youtube::Languages,
+    reuse: cache::Reuse,
 ) -> Result<transcript::Transcript, Error> {
-    youtube::retrieve(&input::parse(input)?, credentials, languages)
+    youtube::retrieve(&input::parse(input)?, credentials, languages, reuse)
 }

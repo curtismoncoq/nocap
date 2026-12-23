@@ -34,7 +34,7 @@ pub struct Info {
     pub audio_tracks: Vec<Track>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     /// The language code that selects this track.
     pub id: Option<String>,
@@ -43,7 +43,7 @@ pub struct Track {
     pub kind: TrackKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TrackKind {
     Manual,
