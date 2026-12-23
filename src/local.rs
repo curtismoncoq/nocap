@@ -238,7 +238,7 @@ pub(crate) fn hear(
     let whole = from == 0.0 && window.end.is_infinite();
     let recognition = joined.finish();
     let mut segments = recognition.segments;
-    segments.retain(|s| s.start < window.end && (s.start >= window.start || s.end > window.start));
+    segments.retain(|segment| window.overlaps(segment));
     Ok(Heard {
         language: recognition.language,
         segments,

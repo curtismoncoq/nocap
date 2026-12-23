@@ -350,7 +350,7 @@ pub fn save(path: &Path, languages: &[String], preference: Preference) -> Result
     let mut document: DocumentMut = text
         .parse()
         .map_err(|_| Source { path, text: &text }.invalid(None, "invalid TOML syntax"))?;
-    let new = !document.contains_key("languages") && !document.contains_key("preference");
+    let only_comments = document.is_empty();
     // An unchanged answer leaves the user's own spelling of it.
     if !document.contains_key("languages") || current.languages != languages {
         set(
@@ -368,7 +368,7 @@ pub fn save(path: &Path, languages: &[String], preference: Preference) -> Result
         updated = updated.replace("\r\n", "\n").replace('\n', "\r\n");
     }
     // A file of only comments keeps them on top.
-    if new && text.parse::<DocumentMut>().is_ok_and(|old| old.is_empty()) {
+    if only_comments {
         let comments = updated.strip_suffix(&text).map(str::to_owned);
         if let Some(settings) = comments {
             let newline = if text.is_empty() || text.ends_with('\n') {

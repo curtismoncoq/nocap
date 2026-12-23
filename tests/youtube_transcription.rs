@@ -624,6 +624,36 @@ fn a_refused_audio_link_is_replaced_by_a_new_one() {
 }
 
 #[test]
+fn a_start_past_the_end_of_audio_of_unknown_length_is_an_invalid_input() {
+    let sandbox = sandbox(&with(json!({ "duration": null })));
+
+    // The audio is four seconds long.
+    let error = assert_failed(
+        &sandbox,
+        &["--transcribe", "--start", "5"],
+        2,
+        "INVALID_INPUT",
+    );
+
+    assert!(error.contains("after the recording ends"), "{error}");
+}
+
+#[test]
+fn an_audio_language_cannot_put_escapes_in_an_error() {
+    let mut video = dubbed();
+    video["formats"][0]["language"] = "fr-\u{1b}[2J".into();
+    let sandbox = sandbox(&video);
+
+    let run = run(
+        &sandbox,
+        &["--quiet", "--audio-lang", "fr", "--lang", "en", URL],
+    );
+
+    assert!(run.stderr.contains("not a transcript"), "{}", run.stderr);
+    assert!(!run.stderr.contains('\u{1b}'), "{:?}", run.stderr);
+}
+
+#[test]
 fn the_audio_download_uses_the_session_and_stays_whole() {
     let sandbox = sandbox(&video());
     fs::write(

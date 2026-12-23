@@ -106,9 +106,11 @@ pub fn paragraphs(segments: &[Segment]) -> Vec<Paragraph> {
 
 fn closes(paragraph: &Paragraph, next_start: f64) -> bool {
     let length = paragraph.text.chars().count();
-    let sentence = paragraph
-        .text
-        .trim_end_matches(['"', '\'', ')', ']', '”', '’'])
-        .ends_with(['.', '!', '?', '…', '。', '！', '？']);
+    let sentence = ends_sentence(&paragraph.text);
     next_start - paragraph.end >= PAUSE || length >= TOO_LONG || (sentence && length >= LONG)
+}
+
+pub(crate) fn ends_sentence(text: &str) -> bool {
+    text.trim_end_matches(['"', '\'', ')', ']', '”', '’'])
+        .ends_with(['.', '!', '?', '…', '。', '！', '？'])
 }

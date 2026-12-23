@@ -534,20 +534,16 @@ fn transcript_cache() -> Check {
     let location = root.as_deref().map(shown);
     let data = |count: Option<u64>, size: Option<u64>| json!({ "path": location, "transcripts": count, "size_bytes": size });
     let hint = "Check the permissions of the transcript cache.";
-    let listed = storage::list(true).and_then(|listed| {
-        serde_json::from_str::<Value>(&listed)
-            .map_err(|error| Error::new(ErrorCode::CacheError, error.to_string(), hint))
-    });
-    let listed = match listed {
-        Ok(listed) => listed,
+    let cached = match storage::cached() {
+        Ok(cached) => cached,
         Err(error) => {
             return Check::new("transcript_cache", Status::Warn, private(&error.message))
                 .hint(hint)
                 .data(data(None, None));
         }
     };
-    let count = listed["transcripts"].as_array().map_or(0, Vec::len) as u64;
-    let size = listed["size_bytes"].as_u64().unwrap_or(0);
+    let count = cached.len() as u64;
+    let size = cached.iter().map(|cached| cached.bytes).sum();
     let summary = format!(
         "recordings: {count}, {}, in {}",
         models::size(size),

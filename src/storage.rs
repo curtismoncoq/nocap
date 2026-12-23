@@ -15,8 +15,14 @@ use crate::models::size;
 use crate::output::one_line;
 use crate::{Error, ErrorCode, cache};
 
-/// The output of `cache list`.
-pub fn list(json: bool) -> Result<String, Error> {
+/// One video or local file with cached transcripts.
+pub(crate) struct Cached {
+    id: String,
+    title: Option<String>,
+    pub bytes: u64,
+}
+
+pub(crate) fn cached() -> Result<Vec<Cached>, Error> {
     let mut transcripts = Vec::new();
     for directory in Directories::find()?.real {
         let mut files = match files(&directory) {
@@ -33,14 +39,24 @@ pub fn list(json: bool) -> Result<String, Error> {
             .filter(|file| !file.lock)
             .find_map(|file| title(&file.path));
         let bytes: u64 = files.iter().map(|file| file.size).sum();
-        transcripts.push((id(&directory), title, bytes));
+        transcripts.push(Cached {
+            id: id(&directory),
+            title,
+            bytes,
+        });
     }
-    let total: u64 = transcripts.iter().map(|(.., bytes)| bytes).sum();
+    Ok(transcripts)
+}
+
+/// The output of `cache list`.
+pub fn list(json: bool) -> Result<String, Error> {
+    let transcripts = cached()?;
+    let total: u64 = transcripts.iter().map(|cached| cached.bytes).sum();
 
     if json {
         let transcripts: Vec<_> = transcripts
             .iter()
-            .map(|(id, title, bytes)| json!({ "id": id, "title": title, "size_bytes": bytes }))
+            .map(|Cached { id, title, bytes }| json!({ "id": id, "title": title, "size_bytes": bytes }))
             .collect();
         let document = json!({
             "version": 1,
@@ -54,16 +70,12 @@ pub fn list(json: bool) -> Result<String, Error> {
         return Ok("No cached transcripts.\n".to_owned());
     }
     let mut out = String::new();
-    for (id, title, bytes) in transcripts {
-        let title = title.map(|title| one_line(&without_escapes(&title)));
+    for Cached { id, title, bytes } in transcripts {
+        let title = title.map(|title| one_line(&title));
         let title = title
             .filter(|title| !title.is_empty())
             .unwrap_or_else(|| "(no title)".to_owned());
-        out.push_str(&format!(
-            "{}  {}  {title}\n",
-            one_line(&without_escapes(&id)),
-            size(bytes)
-        ));
+        out.push_str(&format!("{}  {}  {title}\n", one_line(&id), size(bytes)));
     }
     out.push_str(&format!("\nTotal: {}\n", size(total)));
     Ok(out)
@@ -145,7 +157,7 @@ impl Clearing {
                     self.retained.push(format!(
                         "{} is in use by another nocap; run `nocap cache clear` again when it \
                          finishes",
-                        one_line(&without_escapes(&id(directory)))
+                        one_line(&id(directory))
                     ));
                     return Ok(());
                 }
@@ -311,40 +323,6 @@ fn title(path: &Path) -> Option<String> {
             .as_str()?
             .to_owned(),
     )
-}
-
-/// Without whole terminal escape sequences, so that dropping control
-/// characters afterwards leaves none of their parameters behind.
-fn without_escapes(text: &str) -> String {
-    let mut out = String::new();
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        // The second character of `ESC x`, also spelled as one C1 character.
-        let introducer = match c {
-            '\u{1b}' => chars.next(),
-            '\u{9b}' => Some('['),
-            '\u{9d}' => Some(']'),
-            _ => {
-                out.push(c);
-                continue;
-            }
-        };
-        match introducer {
-            // A control sequence ends at its first letter or symbol.
-            Some('[') => {
-                chars.find(|c| matches!(c, '@'..='~'));
-            }
-            // An operating system command ends at BEL or ST.
-            Some(']') => {
-                let end = chars.find(|c| matches!(c, '\u{7}' | '\u{1b}' | '\u{9c}'));
-                if end == Some('\u{1b}') {
-                    chars.next();
-                }
-            }
-            _ => {}
-        }
-    }
-    out
 }
 
 fn unreadable(path: &Path, error: &io::Error) -> Error {

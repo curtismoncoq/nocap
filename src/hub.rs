@@ -69,7 +69,7 @@ fn variable(name: &str) -> Option<PathBuf> {
 }
 
 /// The contents of a directory; none if it does not exist.
-fn entries(directory: &Path) -> Result<Vec<PathBuf>, Error> {
+pub(crate) fn entries(directory: &Path) -> Result<Vec<PathBuf>, Error> {
     let read = || -> io::Result<Vec<PathBuf>> {
         fs::read_dir(directory)?
             .map(|entry| Ok(entry?.path()))

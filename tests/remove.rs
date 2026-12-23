@@ -207,10 +207,13 @@ fn a_shared_blob_another_repository_links_to_is_retained() {
         format!("../../blobs/0b/{XET}"),
         sandbox.path("hf/hub").join(&theirs),
     );
+    fs::set_permissions(&store.refs, fs::Permissions::from_mode(0o640)).unwrap();
 
     let run = remove(&sandbox);
 
     assert_removed(&run, "0 B");
+    let mode = fs::metadata(&store.refs).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o640);
     assert!(
         run.stdout.contains("Retained: ") && run.stdout.contains(&theirs),
         "{}",

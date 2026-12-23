@@ -16,7 +16,7 @@ use crate::choose;
 use crate::config::Config;
 use crate::models::Model;
 use crate::section::Window;
-use crate::transcript::{Segment, Transcript};
+use crate::transcript::Transcript;
 
 const KIND: &str = "transcription";
 
@@ -127,10 +127,8 @@ pub(crate) fn find(
         {
             continue;
         }
-        let overlaps =
-            |s: &Segment| s.start < window.end && (s.start >= window.start || s.end > window.start);
-        transcript.segments.retain(overlaps);
-        transcript.raw_segments.retain(overlaps);
+        transcript.segments.retain(|s| window.overlaps(s));
+        transcript.raw_segments.retain(|s| window.overlaps(s));
         return Some(transcript);
     }
     None

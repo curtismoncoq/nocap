@@ -101,7 +101,7 @@ fn metadata_and_captions_cannot_forge_lines_or_emit_escapes() {
 
     let run = sandbox.run(&[URL]);
 
-    assert!(run.stdout.starts_with("# Tides - Source: forged[2J\n"));
+    assert!(run.stdout.starts_with("# Tides - Source: forged\n"));
     assert!(!run.stdout.contains('\u{1b}'));
 }
 

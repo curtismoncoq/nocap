@@ -109,19 +109,6 @@ pub fn recommend<'a>(
     languages: &[String],
     preference: Preference,
 ) -> Result<Recommendation<'a>, Error> {
-    recommend_with(models, languages, preference, &Model::installed_path)
-}
-
-/// Finds a model's verified weights, if they are installed.
-type Installed<'f> = dyn Fn(&Model) -> Result<Option<PathBuf>, Error> + 'f;
-
-/// [`recommend`], told by `installed` which weights are there.
-pub fn recommend_with<'a>(
-    models: &'a [Model],
-    languages: &[String],
-    preference: Preference,
-    installed: &Installed,
-) -> Result<Recommendation<'a>, Error> {
     let mut requested: Vec<String> = Vec::new();
     for language in languages {
         let language = language.trim().to_ascii_lowercase();
@@ -130,7 +117,7 @@ pub fn recommend_with<'a>(
         }
     }
     if requested.is_empty() {
-        return fallback(models, preference, installed);
+        return fallback(models, preference);
     }
 
     let mut candidates: Vec<&Model> = models
@@ -168,12 +155,12 @@ pub fn recommend_with<'a>(
 
     let mut ranked = rank(candidates, &covered, preference).into_iter();
     let best = match ranked.next() {
-        Some(model) => Some(choice(model, &covered, installed)?),
+        Some(model) => Some(choice(model, &covered)?),
         None => None,
     };
     let mut installed_alternatives = Vec::new();
     for model in ranked {
-        let alternative = choice(model, &covered, installed)?;
+        let alternative = choice(model, &covered)?;
         if alternative.path.is_some() {
             installed_alternatives.push(alternative);
         }
@@ -241,14 +228,10 @@ fn rank<'a>(
     candidates
 }
 
-fn choice<'a>(
-    model: &'a Model,
-    languages: &[String],
-    installed: &Installed,
-) -> Result<Choice<'a>, Error> {
+fn choice<'a>(model: &'a Model, languages: &[String]) -> Result<Choice<'a>, Error> {
     Ok(Choice {
         model,
-        path: installed(model)?,
+        path: model.installed_path()?,
         seconds_per_30s: model.speed.accelerated.map(|speed| 30.0 / speed),
         error_percent: languages
             .iter()
@@ -259,21 +242,17 @@ fn choice<'a>(
 
 /// With no language to go on, nothing is ranked: the fallback is the choice,
 /// and only an installed model at least as broad can stand in for it.
-fn fallback<'a>(
-    models: &'a [Model],
-    preference: Preference,
-    installed: &Installed,
-) -> Result<Recommendation<'a>, Error> {
+fn fallback<'a>(models: &'a [Model], preference: Preference) -> Result<Recommendation<'a>, Error> {
     let mut best = None;
     let mut installed_alternatives = Vec::new();
     if let Some(broad) = models.iter().find(|model| model.id == FALLBACK) {
-        best = Some(choice(broad, &[], installed)?);
+        best = Some(choice(broad, &[])?);
         for model in models {
             if model.id != FALLBACK
                 && model.capabilities.language_detection
                 && broad.languages.iter().all(|l| model.languages.contains(l))
             {
-                let alternative = choice(model, &[], installed)?;
+                let alternative = choice(model, &[])?;
                 if alternative.path.is_some() {
                     installed_alternatives.push(alternative);
                 }

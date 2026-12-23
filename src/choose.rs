@@ -1,5 +1,5 @@
-//! Which model transcribes one recording. [`choose`] decides from what it is
-//! given alone; ranking is [`recommend`](crate::recommend)'s.
+//! Which model transcribes one recording. Ranking is
+//! [`recommend`](crate::recommend)'s.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use crate::config::Config;
 use crate::models::{self, Model};
-use crate::recommend::{Recommendation, recommend_with};
+use crate::recommend::{Recommendation, recommend};
 use crate::{Error, ErrorCode, language, progress, pull};
 
 /// What is known about one recording and what was asked for it.
@@ -57,18 +57,8 @@ impl Chosen {
     }
 }
 
-/// [`choose`] among the models of this binary and the weights on this machine.
-pub fn select(request: &Request, config: &Config) -> Result<Chosen, Error> {
-    choose(
-        models::catalog()?.models,
-        request,
-        config,
-        &Model::installed_path,
-    )
-}
-
 /// The models whose earlier transcript of this recording answers `request`:
-/// the pinned one, or else every one [`choose`] could pick. None where it
+/// the pinned one, or else every one [`select`] could pick. None where it
 /// would fail.
 pub fn acceptable(request: &Request, config: &Config) -> Vec<Model> {
     let Ok(catalog) = models::catalog() else {
@@ -100,12 +90,8 @@ pub fn acceptable(request: &Request, config: &Config) -> Vec<Model> {
 /// ranked for the known and usual languages, and failing that the fallback
 /// stands. With downloads off, an installed model that can serve replaces an
 /// automatic choice; a choice that still needs a download fails.
-pub fn choose(
-    mut models: Vec<Model>,
-    request: &Request,
-    config: &Config,
-    installed: &dyn Fn(&Model) -> Result<Option<PathBuf>, Error>,
-) -> Result<Chosen, Error> {
+pub fn select(request: &Request, config: &Config) -> Result<Chosen, Error> {
+    let mut models = models::catalog()?.models;
     let find = |models: &[Model], name: &str| {
         models
             .iter()
@@ -155,7 +141,7 @@ pub fn choose(
                 ),
             });
         }
-        let path = installed(&model)?;
+        let path = model.installed_path()?;
         (model, path, None)
     } else {
         // Only models that can transcribe this at all are ever considered.
@@ -167,9 +153,8 @@ pub fn choose(
             return Err(invalid_language(known));
         }
         let languages: Vec<String> = known.iter().chain(&config.languages).cloned().collect();
-        let rank = |languages: &[String]| {
-            recommend_with(&models, languages, config.preference, installed).map(picked)
-        };
+        let rank =
+            |languages: &[String]| recommend(&models, languages, config.preference).map(picked);
         let ranked = if languages.is_empty() {
             None
         } else {
@@ -187,7 +172,7 @@ pub fn choose(
                         "Pass --lang or --model, or change models.fallback.",
                     )
                 })?;
-                (id.clone(), installed(&models[index])?, None)
+                (id.clone(), models[index].installed_path()?, None)
             }
             (ranked, _) => {
                 let choice = match ranked {
@@ -198,7 +183,7 @@ pub fn choose(
                 let stand_in = if config.models.auto_download || !(downloads || choice.is_none()) {
                     None
                 } else {
-                    on_hand(&mut models, known.as_ref(), config, installed)?
+                    on_hand(&mut models, known.as_ref(), config)?
                 };
                 match stand_in {
                     Some((id, path, misses)) => {
@@ -245,11 +230,10 @@ fn on_hand(
     models: &mut Vec<Model>,
     known: Option<&String>,
     config: &Config,
-    installed: &dyn Fn(&Model) -> Result<Option<PathBuf>, Error>,
 ) -> Result<Option<(String, PathBuf, bool)>, Error> {
     let mut paths = HashMap::new();
     for model in models.iter() {
-        if let Some(path) = installed(model)? {
+        if let Some(path) = model.installed_path()? {
             paths.insert(model.id.clone(), path);
         }
     }
@@ -270,7 +254,7 @@ fn on_hand(
     let ranked = if languages.is_empty() || (known.is_none() && !all) {
         None
     } else {
-        recommend_with(models, &languages, config.preference, installed)?
+        recommend(models, &languages, config.preference)?
             .best
             .map(|best| best.model.id.clone())
     };

@@ -8,7 +8,7 @@
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use crate::models::{Model, size};
@@ -109,7 +109,7 @@ fn delete_weights(model: &Model, removal: &mut Removal) -> Result<(), Error> {
     // Blobs are named by hashes; anything else, such as another download's
     // `.incomplete` file, is not one, whatever it holds.
     let mut weights = Vec::new();
-    for path in entries(&blobs)? {
+    for path in hub::entries(&blobs)? {
         let name = path.file_name().and_then(OsStr::to_str).unwrap_or_default();
         if is_hash(name) && is_weights(&path)? {
             if name != model.weights.sha256 {
@@ -178,20 +178,10 @@ fn present(path: &Path) -> Result<bool, Error> {
     }
 }
 
-/// The contents of a directory; none if it does not exist.
-fn entries(directory: &Path) -> Result<Vec<PathBuf>, Error> {
-    if !present(directory)? {
-        return Ok(Vec::new());
-    }
-    fs::read_dir(directory)
-        .and_then(|read| read.map(|entry| Ok(entry?.path())).collect())
-        .map_err(|error| hub::unreadable(directory, &error))
-}
-
 /// Every file and link below `directory`, without following links.
 fn files(directory: &Path) -> Result<Vec<PathBuf>, Error> {
     let mut found = Vec::new();
-    for path in entries(directory)? {
+    for path in hub::entries(directory)? {
         if hub::real_directory(&path) {
             found.extend(files(&path)?);
         } else {
@@ -316,7 +306,7 @@ fn references(cache: &Path, blob: &Path, manifest: &Path) -> Option<Vec<String>>
     Some(references)
 }
 
-/// Atomically, and writable by the other users of a shared cache.
+/// Atomically, and as open to other users as it was.
 fn rewrite(manifest: &Path, references: &[String]) -> io::Result<()> {
     let directory = manifest.parent().unwrap_or(manifest);
     let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
@@ -325,7 +315,7 @@ fn rewrite(manifest: &Path, references: &[String]) -> io::Result<()> {
     }
     temporary
         .as_file()
-        .set_permissions(fs::Permissions::from_mode(0o666))?;
+        .set_permissions(fs::metadata(manifest)?.permissions())?;
     temporary.persist(manifest)?;
     Ok(())
 }

@@ -73,7 +73,7 @@ struct Format {
 }
 
 /// The complete transcript from captions, from the cache where `reuse` allows,
-/// or else the selected part transcribed here, which is never cached.
+/// or else the selected part transcribed here or cached earlier.
 pub fn retrieve(
     video: &Video,
     credentials: &Credentials,

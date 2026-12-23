@@ -194,22 +194,25 @@ pub(super) fn transcribe(
 
     progress::step("Fetching audio");
     let file = download(video, &session, workdir.path(), json, &track, format)?;
-    let heard = audio::probe(&file)
-        .and_then(|recording| {
-            local::hear(
-                &recording,
-                &file,
-                window,
-                &weights,
-                chosen.hint.as_deref(),
-                options.config.transcription.jobs,
-            )
-        })
-        // The file is nocap's own, not an input to complain about.
-        .map_err(|error| match error.code {
-            ErrorCode::InvalidInput => extraction_failed("the downloaded audio is unreadable"),
-            _ => error,
-        })?;
+    // The file is nocap's own, not an input to complain about.
+    let unreadable = |error: Error| match error.code {
+        ErrorCode::InvalidInput => extraction_failed("the downloaded audio is unreadable"),
+        _ => error,
+    };
+    let recording = audio::probe(&file).map_err(unreadable)?;
+    // The metadata may not have said how long it is.
+    if recording.duration.is_some_and(|end| window.start >= end) {
+        return Err(local::past_the_end());
+    }
+    let heard = local::hear(
+        &recording,
+        &file,
+        window,
+        &weights,
+        chosen.hint.as_deref(),
+        options.config.transcription.jobs,
+    )
+    .map_err(unreadable)?;
 
     let transcript = Transcript {
         duration: transcript.duration.or(heard.duration),

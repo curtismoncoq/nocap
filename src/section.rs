@@ -37,6 +37,13 @@ pub struct Section {
     pub continuation_time: Option<f64>,
 }
 
+impl Window {
+    /// Speech running into the window counts, even if it began before.
+    pub(crate) fn overlaps(&self, segment: &Segment) -> bool {
+        segment.start < self.end && (segment.start >= self.start || segment.end > self.start)
+    }
+}
+
 impl Selection {
     /// What can be rejected before anything is retrieved.
     pub fn check(&self, linked_time: Option<u64>) -> Result<(), Error> {

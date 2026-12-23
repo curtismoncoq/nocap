@@ -21,7 +21,7 @@ pub fn markdown(
         .or(transcript.video_id.as_deref())
         .unwrap_or_default();
     let fields = [
-        ("Channel", transcript.channel.as_deref().map(one_line)),
+        ("Channel", transcript.channel.clone()),
         ("Published", transcript.published.clone()),
         ("Duration", transcript.duration.map(|s| clock(s as u64))),
         ("Language", language(transcript)),
@@ -115,10 +115,10 @@ pub fn info(info: &Info) -> String {
 pub fn chapters(info: &Info) -> String {
     let title = info.title.as_deref().unwrap_or(&info.video_id);
     let fields = [
-        ("Channel", info.channel.as_deref().map(one_line)),
+        ("Channel", info.channel.clone()),
         ("Published", info.published.clone()),
         ("Duration", info.duration.map(|s| clock(s as u64))),
-        ("Language", info.language.as_deref().map(one_line)),
+        ("Language", info.language.clone()),
         ("URL", Some(info.url.clone())),
         ("Linked time", info.linked_time.map(clock)),
     ];
@@ -165,29 +165,64 @@ fn header<const N: usize>(title: &str, fields: [(&str, Option<String>); N]) -> S
     let mut out = format!("# {}\n\n", one_line(title));
     for (name, value) in fields {
         if let Some(value) = value.filter(|value| !value.is_empty()) {
-            let _ = writeln!(out, "- {name}: {value}");
+            let _ = writeln!(out, "- {name}: {}", one_line(&value));
         }
     }
     out
 }
 
+/// Messages can quote untrusted metadata.
 pub fn error(error: &Error) -> String {
     format!(
         "error[{}]: {}\nhint: {}\n",
         error.code.as_str(),
-        error.message,
-        error.hint
+        printable(&error.message),
+        printable(&error.hint)
     )
 }
 
 /// Metadata and captions are untrusted: collapse whitespace so they cannot
 /// forge lines of output, and drop control characters such as terminal escapes.
 pub(crate) fn one_line(text: &str) -> String {
-    let words: Vec<String> = text
+    let words: Vec<String> = without_escapes(text)
         .split_whitespace()
         .map(|word| word.chars().filter(|c| !c.is_control()).collect())
         .collect();
     words.join(" ")
+}
+
+/// Without whole terminal escape sequences, so that dropping control
+/// characters afterwards leaves none of their parameters behind.
+fn without_escapes(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        // The second character of `ESC x`, also spelled as one C1 character.
+        let introducer = match c {
+            '\u{1b}' => chars.next(),
+            '\u{9b}' => Some('['),
+            '\u{9d}' => Some(']'),
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        match introducer {
+            // A control sequence ends at its first letter or symbol.
+            Some('[') => {
+                chars.find(|c| matches!(c, '@'..='~'));
+            }
+            // An operating system command ends at BEL or ST.
+            Some(']') => {
+                let end = chars.find(|c| matches!(c, '\u{7}' | '\u{1b}' | '\u{9c}'));
+                if end == Some('\u{1b}') {
+                    chars.next();
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Original text keeps its spacing and lines, but no terminal escapes.

@@ -54,14 +54,14 @@ fn run(as_json: &mut bool) -> Result<(), Error> {
         progress::enable();
     }
     let result = if args.info || args.chapters {
-        nocap::inspect(args.input.as_deref().unwrap_or_default(), &config.auth).map(|info| {
-            match (args.info, *as_json) {
+        input::parse(args.input.as_deref().unwrap_or_default())
+            .and_then(|video| youtube::inspect(&video, &config.auth))
+            .map(|info| match (args.info, *as_json) {
                 (true, true) => json::info(&info),
                 (true, false) => output::info(&info),
                 (false, true) => json::chapters(&info),
                 (false, false) => output::chapters(&info),
-            }
-        })
+            })
     } else {
         transcript(&args, &config, *as_json)
     };
@@ -121,12 +121,12 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
             local::transcribe(path, &request, config)?
         }
         None => {
-            let linked_time = input::parse(input)?.linked_time;
+            let video = input::parse(input)?;
             // Captions may make the model unused, but never a wrong one right.
             if let Some(name) = &args.model {
                 models::resolve(name)?;
             }
-            selection.check(linked_time)?;
+            selection.check(video.linked_time)?;
             let options = youtube::Options {
                 inference: if args.transcribe {
                     Inference::Forced
@@ -139,7 +139,7 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
                 selection: &selection,
                 config,
             };
-            nocap::retrieve(input, &config.auth, &languages, args.reuse(), &options)?
+            youtube::retrieve(&video, &config.auth, &languages, args.reuse(), &options)?
         }
     };
 

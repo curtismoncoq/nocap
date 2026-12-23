@@ -15,7 +15,7 @@ use std::path::Path;
 
 pub use join::Joined;
 
-use crate::transcript::Segment;
+use crate::transcript::{Segment, ends_sentence};
 use crate::{Error, ErrorCode};
 
 /// Audio is mono `f32` at this rate.
@@ -222,11 +222,10 @@ fn sentences(text: &str, words: &[Segment]) -> Option<Vec<Segment>> {
         // Up to the next word, to take the punctuation between them along.
         let to = next.map_or(text.len(), |&(start, _)| start);
         let sentence = text[from..to].trim();
-        let ends = sentence
-            .trim_end_matches(['"', '\'', ')', ']', '”', '’'])
-            .ends_with(['.', '!', '?', '…', '。', '！', '？']);
         if next.is_none_or(|&(_, next)| {
-            ends || next.start - word.end >= PAUSE || sentence.chars().count() >= TOO_LONG
+            ends_sentence(sentence)
+                || next.start - word.end >= PAUSE
+                || sentence.chars().count() >= TOO_LONG
         }) {
             segments.push(Segment {
                 start: began,
