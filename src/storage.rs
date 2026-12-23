@@ -336,7 +336,8 @@ fn without_escapes(text: &str) -> String {
             }
             // An operating system command ends at BEL or ST.
             Some(']') => {
-                if chars.find(|c| matches!(c, '\u{7}' | '\u{1b}' | '\u{9c}')) == Some('\u{1b}') {
+                let end = chars.find(|c| matches!(c, '\u{7}' | '\u{1b}' | '\u{9c}'));
+                if end == Some('\u{1b}') {
                     chars.next();
                 }
             }
