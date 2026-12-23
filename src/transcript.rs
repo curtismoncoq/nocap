@@ -9,6 +9,29 @@ pub struct Segment {
     pub text: String,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Paragraph {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+/// All segments as one paragraph.
+pub fn paragraphs(segments: &[Segment]) -> Vec<Paragraph> {
+    let (Some(first), Some(last)) = (segments.first(), segments.last()) else {
+        return Vec::new();
+    };
+    let texts: Vec<&str> = segments
+        .iter()
+        .map(|segment| segment.text.as_str())
+        .collect();
+    vec![Paragraph {
+        start: first.start,
+        end: last.end,
+        text: texts.join(" "),
+    }]
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     ManualCaptions,

@@ -25,7 +25,7 @@ The moon pulls on the ocean, and the sun helps a little. That is why tides rise 
 fn prints_attributable_markdown_from_human_captions() {
     let sandbox = Sandbox::with_fixture("talk");
 
-    let run = sandbox.run(&[URL]);
+    let run = sandbox.run(&["--quiet", URL]);
 
     assert_eq!(run.stderr, "");
     assert_eq!(run.stdout, MARKDOWN);
@@ -78,7 +78,7 @@ fn omits_unknown_metadata_and_finds_the_original_language_from_automatic_caption
     )
     .unwrap();
 
-    let run = sandbox.run(&["dQw4w9WgXcQ"]);
+    let run = sandbox.run(&["--quiet", "dQw4w9WgXcQ"]);
 
     assert_eq!(run.stderr, "");
     assert!(
@@ -106,7 +106,7 @@ fn metadata_and_captions_cannot_forge_lines_or_emit_escapes() {
 }
 
 fn assert_failure(sandbox: &Sandbox, args: &[&str], code: i32, error: &str) {
-    let run = sandbox.run(args);
+    let run = sandbox.run(&[&["--quiet"], args].concat());
     assert_eq!(run.stdout, "");
     assert!(
         run.stderr.starts_with(&format!("error[{error}]: ")),

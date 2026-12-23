@@ -3,6 +3,8 @@
 #![allow(dead_code)] // Each test file uses a different subset.
 
 use std::fs;
+use std::io::Read;
+use std::os::fd::{FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -86,6 +88,42 @@ impl Sandbox {
             stdout: String::from_utf8(output.stdout).unwrap(),
             stderr: String::from_utf8(output.stderr).unwrap(),
         }
+    }
+
+    /// Run with stderr connected to a pseudo-terminal and return what it received.
+    pub fn stderr_on_terminal(&self, args: &[&str]) -> String {
+        let (mut controller, mut terminal) = (0, 0);
+        // SAFETY: openpty writes two new descriptors, which are then owned here.
+        let (controller, terminal) = unsafe {
+            let status = libc::openpty(
+                &mut controller,
+                &mut terminal,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+            assert_eq!(status, 0, "openpty failed");
+            (
+                OwnedFd::from_raw_fd(controller),
+                OwnedFd::from_raw_fd(terminal),
+            )
+        };
+        let mut command = self.command();
+        command
+            .args(args)
+            .env("TERM", "xterm")
+            .stdout(std::process::Stdio::null())
+            .stderr(terminal.try_clone().unwrap());
+        let mut child = command.spawn().unwrap();
+        // macOS discards unread output once the terminal side is closed, so
+        // keep it open here until the child has exited. The output is far
+        // smaller than the terminal's buffer.
+        assert!(child.wait().unwrap().success());
+        drop((command, terminal));
+        let mut received = Vec::new();
+        // Linux reports the closed terminal as an error after the last byte.
+        let _ = fs::File::from(controller).read_to_end(&mut received);
+        String::from_utf8(received).unwrap()
     }
 
     /// The arguments of every yt-dlp invocation, in order.

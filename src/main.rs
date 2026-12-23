@@ -3,14 +3,20 @@ mod cli;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use nocap::{Error, ErrorCode, output};
+use nocap::{Error, ErrorCode, json, output, progress};
 
 fn main() -> ExitCode {
+    let as_json = cli::wants_json();
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // Nothing useful can be done if stderr itself is gone.
-            let _ = io::stderr().write_all(output::error(&error).as_bytes());
+            let report = if as_json {
+                json::error(&error)
+            } else {
+                output::error(&error)
+            };
+            let _ = io::stderr().write_all(report.as_bytes());
             ExitCode::from(error.code.exit_status())
         }
     }
@@ -20,8 +26,17 @@ fn run() -> Result<(), Error> {
     let Some(args) = cli::parse()? else {
         return Ok(());
     };
-    let transcript = nocap::retrieve(&args.input)?;
-    print(&output::markdown(&transcript))
+    if !args.quiet && !args.json {
+        progress::enable();
+    }
+    let transcript = nocap::retrieve(&args.input);
+    progress::finish();
+    let transcript = transcript?;
+    print(&if args.json {
+        json::transcript(&transcript)
+    } else {
+        output::markdown(&transcript, args.timestamps)
+    })
 }
 
 fn print(result: &str) -> Result<(), Error> {

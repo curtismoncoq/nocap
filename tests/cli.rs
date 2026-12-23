@@ -11,7 +11,7 @@ fn prints_help_and_version() {
     let help = sandbox.run(&["--help"]);
     assert_eq!((help.code, help.stderr.as_str()), (0, ""));
     assert!(
-        help.stdout.contains("Usage: nocap <INPUT>"),
+        help.stdout.contains("Usage: nocap [OPTIONS] <INPUT>"),
         "{}",
         help.stdout
     );

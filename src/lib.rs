@@ -2,7 +2,9 @@
 
 pub mod error;
 pub mod input;
+pub mod json;
 pub mod output;
+pub mod progress;
 pub mod transcript;
 pub mod youtube;
 

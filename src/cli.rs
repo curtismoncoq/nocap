@@ -10,6 +10,26 @@ use nocap::{Error, ErrorCode};
 pub struct Args {
     /// YouTube link (in quotes) or video ID; put `--` before an ID starting with `-`
     pub input: String,
+
+    /// Print one JSON document; failures become JSON on stderr
+    #[arg(long)]
+    pub json: bool,
+
+    /// Show paragraph times in Markdown
+    #[arg(long)]
+    pub timestamps: bool,
+
+    /// Suppress progress; errors are still reported
+    #[arg(long)]
+    pub quiet: bool,
+}
+
+/// Whether `--json` was passed, known even when the arguments do not parse.
+pub fn wants_json() -> bool {
+    std::env::args_os()
+        .skip(1)
+        .take_while(|arg| arg != "--")
+        .any(|arg| arg == "--json" || arg.as_encoded_bytes().starts_with(b"--json="))
 }
 
 /// `Ok(None)` when help or version was requested and has been printed.

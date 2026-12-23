@@ -3,9 +3,9 @@
 use std::fmt::Write;
 
 use crate::Error;
-use crate::transcript::Transcript;
+use crate::transcript::{Transcript, paragraphs};
 
-pub fn markdown(transcript: &Transcript) -> String {
+pub fn markdown(transcript: &Transcript, timestamps: bool) -> String {
     let mut out = String::new();
     let title = transcript.title.as_deref().unwrap_or(&transcript.video_id);
     let _ = writeln!(out, "# {}\n", one_line(title));
@@ -25,12 +25,15 @@ pub fn markdown(transcript: &Transcript) -> String {
         }
     }
 
-    let text: Vec<String> = transcript
-        .segments
-        .iter()
-        .map(|segment| one_line(&segment.text))
-        .collect();
-    let _ = writeln!(out, "\n## Transcript\n\n{}", text.join(" "));
+    let _ = writeln!(out, "\n## Transcript");
+    for paragraph in paragraphs(&transcript.segments) {
+        let text = one_line(&paragraph.text);
+        if timestamps {
+            let _ = writeln!(out, "\n[{}] {text}", clock(paragraph.start as u64));
+        } else {
+            let _ = writeln!(out, "\n{text}");
+        }
+    }
     out
 }
 

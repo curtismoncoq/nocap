@@ -11,7 +11,7 @@ use serde::de::IgnoredAny;
 
 use crate::input::Video;
 use crate::transcript::{Segment, Source, Transcript};
-use crate::{Error, ErrorCode};
+use crate::{Error, ErrorCode, progress};
 
 /// Keeps the user's yt-dlp configuration, plugins, cache and cookies out.
 const ISOLATION: &[&str] = &[
@@ -40,6 +40,7 @@ pub fn retrieve(video: &Video) -> Result<Transcript, Error> {
     let url = video.canonical_url();
     let workdir = tempfile::tempdir().map_err(io_error)?;
 
+    progress::step("Fetching metadata");
     let json = yt_dlp(["--dump-single-json", "--", &url])?;
     let metadata: Metadata = serde_json::from_slice(&json)
         .map_err(|_| extraction_failed("yt-dlp returned unreadable metadata"))?;
@@ -57,6 +58,7 @@ pub fn retrieve(video: &Video) -> Result<Transcript, Error> {
     let language = human_track(&metadata)?;
     let info = workdir.path().join("info.json");
     fs::write(&info, &json).map_err(io_error)?;
+    progress::step("Fetching captions");
     yt_dlp([
         OsStr::new("--load-info-json"),
         info.as_os_str(),
