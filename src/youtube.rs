@@ -54,10 +54,25 @@ struct Metadata {
 
 pub fn retrieve(video: &Video, credentials: &Credentials) -> Result<Transcript, Error> {
     let session = Session::open(credentials)?;
+    fetch(video, &session).map_err(|error| {
+        if error.code == ErrorCode::NoCaptions && session.captions_withheld.get() {
+            extraction_failed("YouTube withheld captions that need a PO token")
+        } else {
+            error
+        }
+    })
+}
+
+fn fetch(video: &Video, session: &Session) -> Result<Transcript, Error> {
     let url = video.canonical_url();
     let workdir = tempfile::tempdir().map_err(io_error)?;
 
-    let mut json = json_document(&yt_dlp(&session, ["--dump-single-json", "--", &url])?)?;
+    let mut json = json_document(&yt_dlp(
+        session,
+        // --write-subs writes nothing here, but without it yt-dlp keeps quiet
+        // about captions it had to leave out.
+        ["--dump-single-json", "--write-subs", "--", &url],
+    )?)?;
     let metadata = Metadata::deserialize(&json)
         .map_err(|_| extraction_failed("yt-dlp returned unreadable metadata"))?;
     // With it, yt-dlp answers a failed download by extracting all over again.
@@ -79,7 +94,7 @@ pub fn retrieve(video: &Video, credentials: &Credentials) -> Result<Transcript, 
     let info = workdir.path().join("info.json");
     fs::write(&info, json.to_string()).map_err(io_error)?;
     yt_dlp(
-        &session,
+        session,
         [
             OsStr::new("--load-info-json"),
             info.as_os_str(),
@@ -198,6 +213,11 @@ where
                 _ => io_error(error),
             })?;
         if output.status.success() {
+            if String::from_utf8_lossy(&output.stderr)
+                .contains("missing subtitles languages because a PO token")
+            {
+                session.captions_withheld.set(true);
+            }
             return Ok(output.stdout);
         }
         let failure = failure::diagnose(

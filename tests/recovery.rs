@@ -281,3 +281,28 @@ fn cookies_in_the_traffic_log_never_reach_the_output() {
         assert!(!run.stderr.contains("secret"), "{}", run.stderr);
     }
 }
+
+#[test]
+fn captions_withheld_for_lack_of_a_po_token_are_not_reported_as_absent() {
+    let warning = "WARNING: [youtube] x: There are missing subtitles languages because a PO token \
+                   was not provided. Subtitles for these languages are missing: en.\n";
+    for (file, contents) in [
+        // The track is not listed at all, or comes back empty.
+        ("info.json", r#"{"language": "en"}"#),
+        ("captions.en.json3", r#"{"events": []}"#),
+    ] {
+        let sandbox = Sandbox::with_fixture("talk");
+        sandbox.fake(file, contents);
+        sandbox.fake("attempt.1.stderr", warning);
+
+        assert_failed(&sandbox.run(&[URL]), 4, "EXTRACTION_FAILED");
+    }
+
+    // Harmless when the wanted captions are there.
+    let sandbox = Sandbox::with_fixture("talk");
+    sandbox.fake("attempt.1.stderr", warning);
+    let run = sandbox.run(&[URL]);
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+    // yt-dlp only warns when subtitles were asked for.
+    assert!(sandbox.calls()[0].iter().any(|arg| arg == "--write-subs"));
+}

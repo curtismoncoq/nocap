@@ -1,5 +1,6 @@
 //! Credentials the user supplies for videos they are authorized to view.
 
+use std::cell::Cell;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, Write};
@@ -33,6 +34,9 @@ impl Credentials {
 /// Credentials made ready for the yt-dlp runs of one request.
 pub(crate) struct Session {
     pub authenticated: bool,
+    /// Set when a run succeeds but says it left captions out for lack of a PO
+    /// token, so that their absence means nothing.
+    pub captions_withheld: Cell<bool>,
     /// Options that must follow, and so override, the isolating `--no-cookies`.
     pub args: Vec<OsString>,
     /// Holds the cookie copy and removes it when dropped.
@@ -67,6 +71,7 @@ impl Session {
         };
         Ok(Self {
             authenticated: credentials.is_authenticated(),
+            captions_withheld: Cell::new(false),
             args,
             _private: private,
         })
