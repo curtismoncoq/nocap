@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT"
 description = "Readable, attributable transcripts of YouTube videos from the command line"
 repository = "https://github.com/curtismoncoq/nocap"
+publish = false
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }

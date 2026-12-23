@@ -14,16 +14,38 @@ service and no telemetry.
 
 ## Install
 
-<!-- #21: release binaries and the Homebrew tap go here. -->
+With Homebrew, which also installs the programs nocap runs:
 
-From a checkout of this repository, with Rust installed (on a Mac you also need
-CMake):
+```sh
+brew install curtismoncoq/tools/nocap
+```
+
+It builds from source unless the tap has a bottle for your system.
+
+Or with the install script, which downloads the release binary for your
+computer, checks its SHA-256 checksum and puts it in `~/.local/bin`, without
+`sudo`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/curtismoncoq/nocap/main/scripts/install.sh | sh
+```
+
+To install somewhere else, end the line with `| sh -s -- DIRECTORY`. You can
+also download an archive from the
+[releases page](https://github.com/curtismoncoq/nocap/releases) yourself. The
+macOS binary needs macOS 13.3 or later and is not notarized: if you downloaded
+it with a browser, run `xattr -d com.apple.quarantine nocap` once. The Linux
+binary is statically linked and runs on any x86_64 distribution.
+
+Or from a checkout of this repository, with Rust installed (on a Mac you also
+need CMake):
 
 ```sh
 cargo install --path . --locked
 ```
 
-nocap runs these programs, which you install yourself:
+nocap runs these programs. Homebrew installs them with nocap; otherwise install
+them yourself:
 
 | Program | Needed for |
 | --- | --- |
@@ -34,6 +56,9 @@ nocap runs these programs, which you install yourself:
 ```sh
 brew install yt-dlp deno ffmpeg
 ```
+
+nocap never checks for updates and sends no telemetry. Update it the way you
+installed it, and `yt-dlp` on its own whenever YouTube changes.
 
 Then check the setup:
 
@@ -113,7 +138,8 @@ nocap setup
 
 ## Licence
 
-nocap is MIT licensed. Speech models have their own licences, shown by
-`nocap models list`.
+nocap is [MIT licensed](LICENSE). The licences of what its binaries contain are
+in the [third-party notices](THIRD-PARTY-NOTICES.md).
 
-<!-- #21: the LICENSE file and third-party notices are linked here. -->
+Speech models are not part of nocap. Each has its own licence, shown by
+`nocap models list`.
