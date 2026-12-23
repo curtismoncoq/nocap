@@ -8,7 +8,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::thread;
 
 use serde::Deserialize;
@@ -20,7 +20,7 @@ use crate::cleanup::{self, Cue};
 use crate::failure::{self, extraction_failed};
 use crate::input::Video;
 use crate::transcript::{Segment, Source, Transcript};
-use crate::{Error, ErrorCode, progress};
+use crate::{Error, ErrorCode, progress, temp};
 pub use info::{Info, Track, TrackKind, inspect};
 pub use select::Languages;
 
@@ -84,7 +84,7 @@ pub fn retrieve(
 
 fn fetch(video: &Video, session: &Session, languages: &Languages) -> Result<Transcript, Error> {
     let url = video.canonical_url();
-    let workdir = tempfile::tempdir().map_err(io_error)?;
+    let workdir = temp::Dir::new().map_err(io_error)?;
 
     let (json, metadata) = fetch_metadata(session, &url)?;
     let audio_tracks = info::offered_audio(&json)?;
@@ -107,8 +107,8 @@ fn fetch(video: &Video, session: &Session, languages: &Languages) -> Result<Tran
     let captions = captions(plan, &info, workdir.path(), session)?;
 
     Ok(Transcript {
-        video_id: video.id.clone(),
-        url,
+        video_id: Some(video.id.clone()),
+        url: Some(url),
         title: metadata.title,
         channel: metadata.channel.or(metadata.uploader),
         published: metadata.upload_date.as_deref().and_then(iso_date),
@@ -118,6 +118,7 @@ fn fetch(video: &Video, session: &Session, languages: &Languages) -> Result<Tran
         source: captions.source,
         caption_track: Some(captions.track),
         audio_track: audio,
+        model: None,
         chapters: info::chapters(metadata.chapters),
         segments: captions.segments,
         raw_segments: captions.raw_segments,
@@ -364,20 +365,16 @@ where
 {
     let args: Vec<S> = args.into_iter().collect();
     for attempt in 0.. {
-        let output = Command::new("yt-dlp")
-            .args(ISOLATION)
-            .args(&session.args)
-            .args(&args)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| match error.kind() {
-                io::ErrorKind::NotFound => Error::new(
-                    ErrorCode::MissingDependency,
-                    "yt-dlp is not installed or not on PATH",
-                    "Install yt-dlp, for example with `brew install yt-dlp`.",
-                ),
-                _ => io_error(error),
-            })?;
+        let mut command = Command::new("yt-dlp");
+        command.args(ISOLATION).args(&session.args).args(&args);
+        let output = temp::output(&mut command).map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound => Error::new(
+                ErrorCode::MissingDependency,
+                "yt-dlp is not installed or not on PATH",
+                "Install yt-dlp, for example with `brew install yt-dlp`.",
+            ),
+            _ => io_error(error),
+        })?;
         if output.status.success() {
             if String::from_utf8_lossy(&output.stderr)
                 .contains("missing subtitles languages because a PO token")
@@ -487,7 +484,7 @@ fn no_captions() -> Error {
     Error::new(
         ErrorCode::NoCaptions,
         "this video has no usable captions in its original language",
-        "Local transcription is not supported yet.",
+        "Transcribing YouTube audio is not supported yet.",
     )
 }
 

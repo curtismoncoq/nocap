@@ -1,6 +1,7 @@
 name: CI
 
-# Offline: tests use a substitute yt-dlp and download no models.
+# Offline: tests use substitutes for yt-dlp, ffmpeg and inference, and download no
+# models. macOS builds transcribe.cpp with the runner's CMake.
 
 on:
   push:
@@ -26,6 +27,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      # transcribe.cpp is compiled from C++ and would otherwise dominate the run.
+      - uses: actions/cache@v6
+        if: runner.os == 'macOS'
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo clippy --locked --all-targets -- -D warnings
 
   test:
@@ -36,4 +45,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      # transcribe.cpp is compiled from C++ and would otherwise dominate the run.
+      - uses: actions/cache@v6
+        if: runner.os == 'macOS'
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --locked

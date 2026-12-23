@@ -1,0 +1,16 @@
+#!/bin/sh
+# Substitute ffmpeg: the "decoded audio" is the input file's bytes, unchanged.
+# Records its arguments, NUL-separated, in $NOCAP_FAKE_DIR/ffmpeg.argv.
+PATH=/usr/bin:/bin
+[ "$1" = -version ] && exit 0
+printf '%s\0' "$@" >"$NOCAP_FAKE_DIR/ffmpeg.argv"
+previous= input=
+for arg in "$@"; do
+    [ "$previous" = -i ] && input=${arg#file:}
+    previous=$arg
+done
+if head -c 9 "$input" | grep -q 'not audio'; then
+    echo 'Invalid data found when processing input' >&2
+    exit 1
+fi
+exec cat "$input"

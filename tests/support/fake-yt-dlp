@@ -12,7 +12,7 @@
 #
 # A --cookies file is recorded as calls/<n>/cookies, with its path and the
 # permissions of it and its directory, then rewritten as yt-dlp would.
-#   hang                  optional: wait for this file to disappear
+#   hang, hang.<n>          optional: wait for this file to disappear
 PATH=/usr/bin:/bin
 dir=$NOCAP_FAKE_DIR
 
@@ -46,7 +46,7 @@ if [ -n "$cookies" ]; then
     ls -ld "$cookies" "${cookies%/*}" | cut -c1-10 >"$dir/calls/$n/cookie-modes"
     echo '# rewritten' >>"$cookies"
 fi
-while [ -e "$dir/hang" ]; do sleep 0.01; done
+while [ -e "$dir/hang" ] || [ -e "$dir/hang.$n" ]; do sleep 0.01; done
 
 if [ -z "$load" ]; then
     exec cat "$dir/info.json"

@@ -3,9 +3,11 @@ mod cli;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use nocap::section::{self, Selection};
+use nocap::youtube::Languages;
 use nocap::{
-    Error, ErrorCode, config, input, json, language, models, output, progress, pull, recommend,
-    remove, section, setup,
+    Error, ErrorCode, config, input, json, language, local, models, output, progress, pull,
+    recommend, remove, setup,
 };
 
 fn main() -> ExitCode {
@@ -93,8 +95,26 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
     // Clap requires an input when there is no subcommand.
     let input = args.input.as_deref().unwrap_or_default();
     let selection = args.navigation.selection();
-    selection.check(input::parse(input)?.linked_time)?;
-    let transcript = nocap::retrieve(input, &config.auth, &args.languages())?;
+    let languages = args.languages();
+    // A file uses no cookies, so none that are configured are looked at.
+    let transcript = match input::local_path(input) {
+        Some(path) => {
+            check_local(&selection, &languages)?;
+            local::transcribe(path, args.model.as_deref(), languages.captions.as_deref())?
+        }
+        None => {
+            let linked_time = input::parse(input)?.linked_time;
+            if args.model.is_some() {
+                return Err(Error::new(
+                    ErrorCode::InvalidInput,
+                    "--model is only for local files; YouTube videos are not transcribed yet",
+                    "Leave out --model to read the video's captions.",
+                ));
+            }
+            selection.check(linked_time)?;
+            nocap::retrieve(input, &config.auth, &languages)?
+        }
+    };
 
     let window = selection.window(&transcript.chapters, transcript.linked_time)?;
     let segments = if args.raw {
@@ -114,6 +134,34 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
             config.output.timestamps,
         )
     })
+}
+
+/// Selections that a local file cannot honour, rather than ignoring them.
+fn check_local(selection: &Selection, languages: &Languages) -> Result<(), Error> {
+    let (message, hint) = if languages.audio.is_some() {
+        (
+            "--audio-lang picks a YouTube audio track; a local file has none",
+            "Use --lang to say what language is spoken.",
+        )
+    } else if selection.chapter.is_some() {
+        (
+            "--chapter needs a YouTube video; local files have no chapters",
+            "Leave out --chapter.",
+        )
+    } else if selection.from_url_time {
+        (
+            "--from-url-time needs a YouTube link",
+            "Leave out --from-url-time.",
+        )
+    } else if selection.start.is_some() || selection.end.is_some() {
+        (
+            "--start and --end are not supported for local files yet",
+            "Leave them out; --max-chars limits how much is printed.",
+        )
+    } else {
+        return Ok(());
+    };
+    Err(Error::new(ErrorCode::InvalidInput, message, hint))
 }
 
 fn print(result: &str) -> Result<(), Error> {

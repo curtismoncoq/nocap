@@ -2,17 +2,12 @@
 
 use std::cell::Cell;
 use std::ffi::OsString;
-use std::fs::{self, OpenOptions, Permissions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
-use std::thread;
 
-use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-use signal_hook::iterator::Signals;
-use tempfile::TempDir;
-
-use crate::{Error, ErrorCode};
+use crate::{Error, ErrorCode, temp};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Credentials {
@@ -40,7 +35,7 @@ pub(crate) struct Session {
     /// Options that must follow, and so override, the isolating `--no-cookies`.
     pub args: Vec<OsString>,
     /// Holds the cookie copy and removes it when dropped.
-    _private: Option<TempDir>,
+    _private: Option<temp::Dir>,
 }
 
 impl Session {
@@ -79,11 +74,8 @@ impl Session {
 }
 
 /// Write `cookies` where only this user can read them.
-fn private_copy(cookies: &[u8]) -> io::Result<(TempDir, PathBuf)> {
-    let dir = tempfile::Builder::new()
-        .permissions(Permissions::from_mode(0o700))
-        .tempdir()?;
-    remove_if_cancelled(dir.path().to_owned())?;
+fn private_copy(cookies: &[u8]) -> io::Result<(temp::Dir, PathBuf)> {
+    let dir = temp::Dir::new()?;
     let path = dir.path().join("cookies.txt");
     OpenOptions::new()
         .write(true)
@@ -92,16 +84,4 @@ fn private_copy(cookies: &[u8]) -> io::Result<(TempDir, PathBuf)> {
         .open(&path)?
         .write_all(cookies)?;
     Ok((dir, path))
-}
-
-/// A signal ends the process without dropping anything, so remove `dir` first.
-fn remove_if_cancelled(dir: PathBuf) -> io::Result<()> {
-    let mut signals = Signals::new([SIGHUP, SIGINT, SIGTERM])?;
-    thread::spawn(move || {
-        if let Some(signal) = signals.forever().next() {
-            let _ = fs::remove_dir_all(dir);
-            let _ = signal_hook::low_level::emulate_default_handler(signal);
-        }
-    });
-    Ok(())
 }

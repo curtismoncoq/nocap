@@ -11,8 +11,8 @@ use crate::youtube::{Info, Track};
 struct Document<'a> {
     version: u32,
     kind: &'a str,
-    video_id: &'a str,
-    url: &'a str,
+    video_id: Option<&'a str>,
+    url: Option<&'a str>,
     title: Option<&'a str>,
     channel: Option<&'a str>,
     published: Option<&'a str>,
@@ -74,8 +74,8 @@ pub fn transcript(transcript: &Transcript, section: &Section) -> String {
     line(&Document {
         version: 1,
         kind: "transcript",
-        video_id: &transcript.video_id,
-        url: &transcript.url,
+        video_id: transcript.video_id.as_deref(),
+        url: transcript.url.as_deref(),
         title: transcript.title.as_deref(),
         channel: transcript.channel.as_deref(),
         published: transcript.published.as_deref(),
@@ -83,8 +83,7 @@ pub fn transcript(transcript: &Transcript, section: &Section) -> String {
         linked_time: transcript.linked_time,
         language: transcript.language.as_deref(),
         source: transcript.source.as_str(),
-        // Captions involve no model.
-        model: None,
+        model: transcript.model.as_deref(),
         chapters: &transcript.chapters,
         segments: section
             .segments

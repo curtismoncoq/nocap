@@ -19,11 +19,16 @@ impl Video {
     }
 }
 
+/// The input, if it names something that exists on this machine.
+pub fn local_path(input: &str) -> Option<&Path> {
+    Some(Path::new(input)).filter(|path| path.exists())
+}
+
 /// Accepts a video ID, or a watch, mobile, embed, short, Shorts or live link.
 pub fn parse(input: &str) -> Result<Video, Error> {
-    // Existing paths win over bare IDs.
-    if Path::new(input).exists() {
-        return Err(invalid("local files are not supported yet"));
+    // Existing paths win over bare IDs; transcripts of them are made elsewhere.
+    if local_path(input).is_some() {
+        return Err(invalid("local files cannot be inspected"));
     }
     if is_video_id(input) {
         return Ok(Video {

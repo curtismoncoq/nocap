@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use crate::Error;
 use crate::section::{Section, Window};
-use crate::transcript::{Chapter, Segment, Transcript, paragraphs};
+use crate::transcript::{Chapter, Segment, Source, Transcript, paragraphs};
 use crate::youtube::{Info, Track, TrackKind};
 
 /// `raw` says the section holds original caption text.
@@ -15,14 +15,19 @@ pub fn markdown(
     raw: bool,
     timestamps: bool,
 ) -> String {
-    let title = transcript.title.as_deref().unwrap_or(&transcript.video_id);
+    let title = transcript
+        .title
+        .as_deref()
+        .or(transcript.video_id.as_deref())
+        .unwrap_or_default();
     let fields = [
         ("Channel", transcript.channel.as_deref().map(one_line)),
         ("Published", transcript.published.clone()),
         ("Duration", transcript.duration.map(|s| clock(s as u64))),
         ("Language", language(transcript)),
         ("Source", Some(transcript.source.as_str().to_owned())),
-        ("URL", Some(transcript.url.clone())),
+        ("Model", transcript.model.clone()),
+        ("URL", transcript.url.clone()),
         ("Linked time", transcript.linked_time.map(clock)),
     ];
     let mut out = header(title, fields);
@@ -68,10 +73,13 @@ pub fn markdown(
         } else {
             String::new()
         };
-        let _ = writeln!(
-            out,
-            "\n> Truncated by --max-chars. Continue with `--start {start}{end}`."
-        );
+        let next = if transcript.source == Source::LocalTranscription {
+            // --start is rejected for files.
+            "Raise the limit to see more.".to_owned()
+        } else {
+            format!("Continue with `--start {start}{end}`.")
+        };
+        let _ = writeln!(out, "\n> Truncated by --max-chars. {next}");
     }
     out
 }

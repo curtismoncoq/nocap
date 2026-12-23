@@ -87,12 +87,14 @@ impl Sandbox {
             .env("NOCAP_FAKE_DIR", self.path("fake"))
             // Retry backoff without real waiting.
             .env("NOCAP_TEST_RETRY_UNIT_MS", "1");
-        // Background jobs of a script ignore these, and children inherit that.
+        // Background jobs of a script and `nohup` ignore these, and children
+        // inherit that.
         // SAFETY: signal is async-signal-safe and touches only the child.
         unsafe {
             command.pre_exec(|| {
                 libc::signal(libc::SIGINT, libc::SIG_DFL);
                 libc::signal(libc::SIGQUIT, libc::SIG_DFL);
+                libc::signal(libc::SIGHUP, libc::SIG_DFL);
                 Ok(())
             });
         }

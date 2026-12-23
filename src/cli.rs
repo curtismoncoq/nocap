@@ -10,7 +10,7 @@ use nocap::section::{Selection, parse_time};
 use nocap::youtube::Languages;
 use nocap::{Credentials, Error, ErrorCode};
 
-/// Readable, attributable transcripts of YouTube videos.
+/// Readable, attributable transcripts of YouTube videos and local recordings.
 #[derive(Parser)]
 #[command(
     version,
@@ -18,7 +18,7 @@ use nocap::{Credentials, Error, ErrorCode};
     subcommand_negates_reqs = true
 )]
 pub struct Args {
-    /// YouTube link (in quotes) or video ID; put `--` before an ID starting with `-`
+    /// YouTube link (in quotes), video ID or audio file; put `--` before an ID starting with `-`
     #[arg(required = true)]
     pub input: Option<String>,
 
@@ -29,6 +29,10 @@ pub struct Args {
     /// List the video's chapters
     #[arg(long, conflicts_with_all = ["timestamps", "raw", "Navigation"])]
     pub chapters: bool,
+
+    /// Speech model ID or alias for local transcription, which must be installed
+    #[arg(long, value_name = "ID", conflicts_with_all = ["info", "chapters"])]
+    pub model: Option<String>,
 
     /// Print one JSON document; failures become JSON on stderr
     #[arg(long, overrides_with = "no_json")]
