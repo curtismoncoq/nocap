@@ -3,7 +3,7 @@ mod cli;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use nocap::{Error, ErrorCode, json, models, output, progress};
+use nocap::{Error, ErrorCode, json, models, output, progress, recommend};
 
 fn main() -> ExitCode {
     let as_json = cli::wants_json();
@@ -26,8 +26,8 @@ fn run() -> Result<(), Error> {
     let Some(args) = cli::parse()? else {
         return Ok(());
     };
-    if let Some(cli::Command::Models(cli::Models::List { json })) = args.command {
-        return print(&models::list(json)?);
+    if let Some(cli::Command::Models(command)) = args.command {
+        return print(&run_models(command)?);
     }
     if !args.quiet && !args.json {
         progress::enable();
@@ -59,6 +59,17 @@ fn run() -> Result<(), Error> {
     };
     progress::finish();
     print(&result?)
+}
+
+fn run_models(command: cli::Models) -> Result<String, Error> {
+    match command {
+        cli::Models::List { json } => models::list(json),
+        cli::Models::Recommend {
+            languages,
+            preference,
+            json,
+        } => recommend::report(&languages, preference, json),
+    }
 }
 
 fn print(result: &str) -> Result<(), Error> {
