@@ -111,29 +111,33 @@ fn a_signal_ignored_at_start_stays_ignored() {
     assert_eq!(temporary_files(&sandbox), 0);
 }
 
-/// Inference cannot always be interrupted, so exiting must not wait for it.
+/// A recording, with its model's weights and substitute tools, and the command
+/// transcribing it.
 #[cfg(debug_assertions)]
-#[test]
-fn does_not_wait_for_inference() {
+fn transcription(engine: &str) -> (Sandbox, Command) {
     use std::os::unix::fs::symlink;
     use std::path::Path;
 
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let sandbox = Sandbox::new();
-    symlink(
-        manifest.join("tests/support/fake-ffmpeg"),
-        sandbox.path("bin/ffmpeg"),
-    )
-    .unwrap();
+    for tool in ["ffmpeg", "ffprobe"] {
+        symlink(
+            manifest.join("tests/support").join(format!("fake-{tool}")),
+            sandbox.path("bin").join(tool),
+        )
+        .unwrap();
+    }
     let snapshot = sandbox.path(
         "hf/hub/models--handy-computer--cohere-transcribe-2.0-nano-gguf/snapshots/1111111111111111111111111111111111111111",
     );
     fs::create_dir_all(&snapshot).unwrap();
     fs::write(snapshot.join("weights.gguf"), "tiny nano weights").unwrap();
-    fs::write(sandbox.path("work/a.wav"), [0; 64000]).unwrap();
-    sandbox.fake("engine.json", r#"{"hang": true}"#);
-    let mut child = sandbox
-        .command()
+    // A second of a level of 0.25, which is not silence.
+    let audio = 0.25f32.to_le_bytes().repeat(16000);
+    fs::write(sandbox.path("work/a.wav"), audio).unwrap();
+    sandbox.fake("engine.json", engine);
+    let mut command = sandbox.command();
+    command
         .env(
             "NOCAP_TEST_CATALOG",
             manifest.join("tests/fixtures/models/catalog.json"),
@@ -141,9 +145,16 @@ fn does_not_wait_for_inference() {
         .env("NOCAP_TEST_INFERENCE", sandbox.path("fake/engine.json"))
         .args(["--model", "cohere-2-nano", "a.wav"])
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+        .stderr(Stdio::null());
+    (sandbox, command)
+}
+
+/// Inference cannot always be interrupted, so exiting must not wait for it.
+#[cfg(debug_assertions)]
+#[test]
+fn does_not_wait_for_inference() {
+    let (sandbox, mut command) = transcription(r#"{"hang": true}"#);
+    let mut child = command.spawn().unwrap();
     wait_until("inference to start", || {
         sandbox.path("fake/engine.json.heard").exists()
     });
@@ -151,4 +162,25 @@ fn does_not_wait_for_inference() {
     signal(&mut child, "INT");
 
     assert_eq!(temporary_files(&sandbox), 0);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn stops_ffmpeg_while_its_audio_is_being_read() {
+    let (sandbox, mut command) = transcription("{}");
+    sandbox.fake("ffmpeg.hang", "");
+    let mut child = command.spawn().unwrap();
+    let pid = || fs::read_to_string(sandbox.path("fake/ffmpeg.pid")).unwrap_or_default();
+    wait_until("ffmpeg to start", || pid().ends_with('\n'));
+
+    signal(&mut child, "TERM");
+
+    wait_until("ffmpeg to stop", || {
+        !Command::new("/bin/kill")
+            .args(["-0", pid().trim()])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    });
 }

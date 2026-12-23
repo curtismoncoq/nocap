@@ -3,7 +3,7 @@ mod cli;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use nocap::section::{self, Selection};
+use nocap::section::{self, Section, Selection};
 use nocap::youtube::Languages;
 use nocap::{
     Error, ErrorCode, config, input, json, language, local, models, output, progress, pull,
@@ -99,8 +99,15 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
     // A file uses no cookies, so none that are configured are looked at.
     let transcript = match input::local_path(input) {
         Some(path) => {
-            check_local(&selection, &languages)?;
-            local::transcribe(path, args.model.as_deref(), languages.captions.as_deref())?
+            check_local(args, &selection, &languages)?;
+            let request = local::Request {
+                model: args.model.as_deref(),
+                language: languages.captions.as_deref(),
+                window: selection.window(&[], None)?,
+                max_duration: config.transcription.max_duration,
+                forced: args.transcribe,
+            };
+            local::transcribe(path, &request)?
         }
         None => {
             let linked_time = input::parse(input)?.linked_time;
@@ -109,6 +116,13 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
                     ErrorCode::InvalidInput,
                     "--model is only for local files; YouTube videos are not transcribed yet",
                     "Leave out --model to read the video's captions.",
+                ));
+            }
+            if args.transcribe {
+                return Err(Error::new(
+                    ErrorCode::InvalidInput,
+                    "YouTube videos cannot be transcribed yet",
+                    "Leave out --transcribe to read the video's captions.",
                 ));
             }
             selection.check(linked_time)?;
@@ -122,7 +136,16 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
     } else {
         &transcript.segments
     };
-    let section = section::cut(segments, window, selection.max_chars)?;
+    // A recording without speech is a result, not an error.
+    let section = if segments.is_empty() {
+        Section {
+            segments: Vec::new(),
+            truncated: false,
+            continuation_time: None,
+        }
+    } else {
+        section::cut(segments, window, selection.max_chars)?
+    };
     Ok(if as_json {
         json::transcript(&transcript, &section)
     } else {
@@ -137,10 +160,19 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
 }
 
 /// Selections that a local file cannot honour, rather than ignoring them.
-fn check_local(selection: &Selection, languages: &Languages) -> Result<(), Error> {
-    let (message, hint) = if languages.audio.is_some() {
+fn check_local(
+    args: &cli::Args,
+    selection: &Selection,
+    languages: &Languages,
+) -> Result<(), Error> {
+    let (message, hint) = if args.has_cookie_flags() {
         (
-            "--audio-lang picks a YouTube audio track; a local file has none",
+            "cookies are only for YouTube; a local file needs none",
+            "Leave out --cookies and --cookies-from-browser.",
+        )
+    } else if languages.audio.is_some() {
+        (
+            "--audio-lang picks a YouTube audio track; a local file uses its default one",
             "Use --lang to say what language is spoken.",
         )
     } else if selection.chapter.is_some() {
@@ -152,11 +184,6 @@ fn check_local(selection: &Selection, languages: &Languages) -> Result<(), Error
         (
             "--from-url-time needs a YouTube link",
             "Leave out --from-url-time.",
-        )
-    } else if selection.start.is_some() || selection.end.is_some() {
-        (
-            "--start and --end are not supported for local files yet",
-            "Leave them out; --max-chars limits how much is printed.",
         )
     } else {
         return Ok(());

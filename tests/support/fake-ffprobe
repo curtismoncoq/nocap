@@ -1,0 +1,13 @@
+#!/bin/sh
+# Substitute ffprobe: one audio stream, 64000 bytes to the second, unless
+# $NOCAP_FAKE_DIR/probe.json says what the file holds.
+PATH=/usr/bin:/bin
+for input in "$@"; do :; done
+input=${input#file:}
+if [ ! -s "$input" ] || head -c 9 "$input" | grep -q 'not audio'; then
+    echo 'Invalid data found when processing input' >&2
+    exit 1
+fi
+[ -f "$NOCAP_FAKE_DIR/probe.json" ] && exec cat "$NOCAP_FAKE_DIR/probe.json"
+duration=$(awk "BEGIN { print $(wc -c <"$input") / 64000 }")
+printf '{"streams":[{"index":0,"codec_type":"audio"}],"format":{"duration":"%s"}}\n' "$duration"

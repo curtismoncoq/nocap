@@ -1,6 +1,7 @@
 //! A JSON file standing in for the engine in tests, named by
-//! `NOCAP_TEST_INFERENCE`. It records the number of samples it was given,
-//! and any language hint.
+//! `NOCAP_TEST_INFERENCE`. Each run records the number of samples it was
+//! given, the first one that is loud, and any language hint. With `calls`, the
+//! nth run says the nth of them.
 
 use std::env;
 use std::fs;
@@ -17,7 +18,11 @@ pub(super) fn path() -> Option<PathBuf> {
     env::var_os("NOCAP_TEST_INFERENCE").map(PathBuf::from)
 }
 
-pub(super) struct Engine(pub PathBuf);
+pub(super) struct Engine {
+    pub path: PathBuf,
+    /// Runs so far.
+    pub runs: usize,
+}
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -28,6 +33,7 @@ struct Script {
     error: Option<String>,
     /// Never return, like an inference that cannot be interrupted.
     hang: bool,
+    calls: Vec<Script>,
 }
 
 #[derive(Deserialize)]
@@ -47,17 +53,21 @@ struct Word {
 
 impl Engine {
     pub(super) fn run(&mut self, audio: &[f32], language: Option<&str>) -> Result<Output, Error> {
-        let script = fs::read(&self.0).map_err(|error| failed(error.to_string()))?;
+        let script = fs::read(&self.path).map_err(|error| failed(error.to_string()))?;
         let script: Script =
             serde_json::from_slice(&script).map_err(|error| failed(error.to_string()))?;
-        let mut heard = self.0.clone().into_os_string();
-        heard.push(".heard");
-        fs::write(heard, audio.len().to_string()).map_err(|error| failed(error.to_string()))?;
+        let run = self.runs;
+        self.runs += 1;
+        self.record(".heard", &audio.len().to_string())?;
+        let loud = audio.iter().position(|sample| sample.abs() > 0.2);
+        self.record(".loud", &loud.map_or("-".to_owned(), |at| at.to_string()))?;
         if let Some(language) = language {
-            let mut hint = self.0.clone().into_os_string();
-            hint.push(".hint");
-            fs::write(hint, language).map_err(|error| failed(error.to_string()))?;
+            self.record(".hint", language)?;
         }
+        let script = match script.calls.is_empty() {
+            true => script,
+            false => script.calls.into_iter().nth(run).unwrap_or_default(),
+        };
         if script.hang {
             loop {
                 thread::park();
@@ -83,5 +93,18 @@ impl Engine {
                 })
                 .collect(),
         })
+    }
+
+    /// Adds a line to the file named after the script with `suffix`; the
+    /// first run of a process starts it afresh.
+    fn record(&self, suffix: &str, line: &str) -> Result<(), Error> {
+        let mut name = self.path.clone().into_os_string();
+        name.push(suffix);
+        let mut lines = match self.runs {
+            1 => String::new(),
+            _ => fs::read_to_string(&name).unwrap_or_default() + "\n",
+        };
+        lines.push_str(line);
+        fs::write(name, lines).map_err(|error| failed(error.to_string()))
     }
 }
