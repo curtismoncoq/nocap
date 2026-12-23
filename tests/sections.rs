@@ -507,6 +507,9 @@ fn selection_flags_mix_with_neither_inspection_nor_subcommands() {
             [&["models", "recommend"], flag].concat(),
             [&["models", "pull", "cohere-2-nano"], flag].concat(),
             [&["models", "remove", "cohere-2-nano"], flag].concat(),
+            [flag, &["cache", "list"]].concat(),
+            [&["cache", "list"], flag].concat(),
+            [&["cache", "clear"], flag].concat(),
         ] {
             assert_invalid(&sandbox, &args);
         }

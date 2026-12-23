@@ -358,6 +358,8 @@ fn inspection_rejects_transcript_flags_and_subcommands() {
             &[mode, "--timestamps", URL],
             &[mode, "models", "list"],
             &["models", "list", mode],
+            &[mode, "cache", "list"],
+            &["cache", "clear", mode],
         ] {
             let run = sandbox.run(args);
             assert_eq!((run.code, run.stdout.as_str()), (2, ""), "{args:?}");

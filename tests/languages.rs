@@ -376,6 +376,9 @@ fn language_choices_and_subcommands_do_not_mix() {
             &["models", "remove", "cohere-2-nano", flag, "en"],
             &[flag, "en", "setup"],
             &["setup", flag, "en"],
+            &[flag, "en", "cache", "list"],
+            &["cache", "list", flag, "en"],
+            &["cache", "clear", flag, "en"],
         ] {
             let run = sandbox.run(args);
             assert_eq!((run.code, run.stdout.as_str()), (2, ""), "{args:?}");

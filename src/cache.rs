@@ -4,11 +4,14 @@
 //! One private directory per video holds an entry for each caption track, the
 //! record of what the video offers (see `youtube`) and the lock files. Anything
 //! unreadable, damaged or written by another version is simply not there.
+//!
+//! `storage` lists and clears these files by name, so a new kind of entry must
+//! be named `<kind>.<key>.json`, with a kind of lowercase letters and `_`.
 
 use std::env;
 use std::fs::{self, DirBuilder, File, TryLockError};
 use std::io::{self, Read, Seek, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
@@ -75,17 +78,10 @@ pub struct Video {
 impl Video {
     /// `None` when there is nowhere to cache.
     pub fn open(id: &str) -> Option<Self> {
-        let absolute = |name: &str| {
-            env::var_os(name)
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-        };
-        let cache =
-            absolute("XDG_CACHE_HOME").or_else(|| Some(absolute("HOME")?.join(".cache")))?;
         // In hex, because IDs differ by case and file systems may not.
         let name: String = id.bytes().map(|byte| format!("{byte:02x}")).collect();
         Some(Self {
-            directory: cache.join("nocap/transcripts").join(name),
+            directory: root()?.join(name),
             id: id.to_owned(),
         })
     }
@@ -198,8 +194,8 @@ impl Video {
     }
 
     /// The lock of one request, held until the file is closed, and whether
-    /// another process had it first. It is never deleted: everyone must lock
-    /// the same file.
+    /// another process had it first. Everyone must lock the same file, so only
+    /// `cache clear` deletes it, and only while holding it.
     fn lock(&self, request: &[Option<&str>]) -> io::Result<(File, bool)> {
         let mut hasher = Sha256::new();
         for part in request {
@@ -211,24 +207,50 @@ impl Video {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        private_directory(&self.directory)?;
-        let file = File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .open(self.directory.join(format!("{name}.lock")))?;
-        match file.try_lock() {
-            Ok(()) => Ok((file, false)),
-            Err(TryLockError::WouldBlock) => {
-                progress::step("Waiting for an identical request");
-                file.lock()?;
-                Ok((file, true))
+        let path = self.directory.join(format!("{name}.lock"));
+        let mut waited = false;
+        // Bounded, for a directory that cannot be created for good.
+        for _ in 0..100 {
+            private_directory(&self.directory)?;
+            let file = match File::options()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .mode(0o600)
+                .open(&path)
+            {
+                // `cache clear` removed the directory in between.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                result => result?,
+            };
+            match file.try_lock() {
+                Ok(()) => {}
+                Err(TryLockError::WouldBlock) => {
+                    progress::step("Waiting for an identical request");
+                    file.lock()?;
+                    waited = true;
+                }
+                Err(TryLockError::Error(error)) => return Err(error),
             }
-            Err(TryLockError::Error(error)) => Err(error),
+            // `cache clear` may have deleted it before it was locked.
+            if file.metadata()?.nlink() > 0 {
+                return Ok((file, waited));
+            }
         }
+        Err(io::Error::other("the lock file keeps disappearing"))
     }
+}
+
+/// Where transcripts are cached, if anywhere.
+pub(crate) fn root() -> Option<PathBuf> {
+    let absolute = |name: &str| {
+        env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    let cache = absolute("XDG_CACHE_HOME").or_else(|| Some(absolute("HOME")?.join(".cache")))?;
+    Some(cache.join("nocap/transcripts"))
 }
 
 fn entry_name(kind: TrackKind, key: &str) -> String {
