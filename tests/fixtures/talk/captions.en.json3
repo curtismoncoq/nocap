@@ -1,0 +1,10 @@
+{
+  "wireMagic": "pb3",
+  "events": [
+    {"tStartMs": 0, "dDurationMs": 2500, "segs": [{"utf8": "The moon pulls on the ocean,"}]},
+    {"tStartMs": 2500, "dDurationMs": 3000, "segs": [{"utf8": "and the sun"}, {"utf8": " helps a little."}]},
+    {"tStartMs": 5500, "dDurationMs": 100, "segs": [{"utf8": "\n"}]},
+    {"tStartMs": 6000, "dDurationMs": 2000, "segs": [{"utf8": "That is why\ntides rise twice a day."}]},
+    {"tStartMs": 8000, "dDurationMs": 1000}
+  ]
+}

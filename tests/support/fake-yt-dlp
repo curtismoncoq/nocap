@@ -1,0 +1,34 @@
+#!/bin/sh
+# Substitute yt-dlp. Replays the fixtures in $NOCAP_FAKE_DIR and records each argv.
+#
+#   calls/<n>/argv        NUL-separated arguments of the nth invocation
+#   info.json             printed for a metadata request
+#   captions.<lang>.json3 copied into --paths for a subtitle request
+#   stderr, exit          optional: fail with this message and status
+PATH=/usr/bin:/bin
+dir=$NOCAP_FAKE_DIR
+
+mkdir -p "$dir/calls"
+n=1
+while ! mkdir "$dir/calls/$n" 2>/dev/null; do n=$((n + 1)); done
+printf '%s\0' "$@" >"$dir/calls/$n/argv"
+
+[ -f "$dir/stderr" ] && cat "$dir/stderr" >&2
+[ -f "$dir/exit" ] && exit "$(cat "$dir/exit")"
+
+paths= lang= load= previous=
+for arg in "$@"; do
+    case $previous in
+        --paths) paths=$arg ;;
+        --sub-langs) lang=$arg ;;
+        --load-info-json) load=$arg ;;
+    esac
+    previous=$arg
+done
+
+if [ -z "$load" ]; then
+    exec cat "$dir/info.json"
+fi
+if [ -f "$dir/captions.$lang.json3" ]; then
+    cp "$dir/captions.$lang.json3" "$paths/captions.$lang.json3"
+fi
