@@ -12,7 +12,7 @@ pub fn markdown(transcript: &Transcript, raw: bool, timestamps: bool) -> String 
         ("Channel", transcript.channel.as_deref().map(one_line)),
         ("Published", transcript.published.clone()),
         ("Duration", transcript.duration.map(|s| clock(s as u64))),
-        ("Language", transcript.language.clone()),
+        ("Language", language(transcript)),
         ("Source", Some(transcript.source.as_str().to_owned())),
         ("URL", Some(transcript.url.clone())),
         ("Linked time", transcript.linked_time.map(clock)),
@@ -43,6 +43,21 @@ pub fn markdown(transcript: &Transcript, raw: bool, timestamps: bool) -> String 
     };
     let _ = writeln!(out, "\n{text}");
     out
+}
+
+/// A translation says so, lest it pass for what was spoken.
+fn language(transcript: &Transcript) -> Option<String> {
+    let language = transcript.language.as_deref()?;
+    let translated = transcript
+        .caption_track
+        .as_ref()
+        .is_some_and(|track| track.kind == TrackKind::MachineTranslation);
+    Some(match language.split_once("-t-") {
+        Some((_, from)) if translated => {
+            format!("{language} (machine translation from {from})")
+        }
+        _ => language.to_owned(),
+    })
 }
 
 pub fn info(info: &Info) -> String {

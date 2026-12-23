@@ -1,6 +1,7 @@
 //! Metadata and captions through yt-dlp.
 
 mod info;
+mod select;
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -21,6 +22,7 @@ use crate::input::Video;
 use crate::transcript::{Segment, Source, Transcript};
 use crate::{Error, ErrorCode, progress};
 pub use info::{Info, Track, TrackKind, inspect};
+pub use select::Languages;
 
 /// Keeps the user's yt-dlp configuration, plugins, cache and cookies out.
 const ISOLATION: &[&str] = &[
@@ -65,9 +67,13 @@ struct Format {
     url: Option<String>,
 }
 
-pub fn retrieve(video: &Video, credentials: &Credentials) -> Result<Transcript, Error> {
+pub fn retrieve(
+    video: &Video,
+    credentials: &Credentials,
+    languages: &Languages,
+) -> Result<Transcript, Error> {
     let session = Session::open(credentials)?;
-    fetch(video, &session).map_err(|error| {
+    fetch(video, &session, languages).map_err(|error| {
         if error.code == ErrorCode::NoCaptions && session.captions_withheld.get() {
             captions_withheld()
         } else {
@@ -76,16 +82,29 @@ pub fn retrieve(video: &Video, credentials: &Credentials) -> Result<Transcript, 
     })
 }
 
-fn fetch(video: &Video, session: &Session) -> Result<Transcript, Error> {
+fn fetch(video: &Video, session: &Session, languages: &Languages) -> Result<Transcript, Error> {
     let url = video.canonical_url();
     let workdir = tempfile::tempdir().map_err(io_error)?;
 
     let (json, metadata) = fetch_metadata(session, &url)?;
+    let audio_tracks = info::offered_audio(&json)?;
+    let audio = select::audio(
+        audio_tracks.clone(),
+        metadata.language.as_deref(),
+        languages.audio.as_deref(),
+    )?;
+    let plan = select::captions(
+        &metadata,
+        &audio_tracks,
+        audio.as_ref(),
+        languages.captions.as_deref(),
+        session.captions_withheld.get(),
+    )?;
 
     let info = workdir.path().join("info.json");
     fs::write(&info, json.to_string()).map_err(io_error)?;
     progress::step("Fetching captions");
-    let captions = captions(&metadata, &info, workdir.path(), session)?;
+    let captions = captions(plan, &info, workdir.path(), session)?;
 
     Ok(Transcript {
         video_id: video.id.clone(),
@@ -97,6 +116,8 @@ fn fetch(video: &Video, session: &Session) -> Result<Transcript, Error> {
         linked_time: video.linked_time,
         language: Some(captions.language),
         source: captions.source,
+        caption_track: Some(captions.track),
+        audio_track: audio,
         chapters: info::chapters(metadata.chapters),
         segments: captions.segments,
         raw_segments: captions.raw_segments,
@@ -104,58 +125,45 @@ fn fetch(video: &Video, session: &Session) -> Result<Transcript, Error> {
 }
 
 struct Captions {
+    track: Track,
     language: String,
     source: Source,
     segments: Vec<Segment>,
     raw_segments: Vec<Segment>,
 }
 
-/// The original-language human captions, or else the automatic ones. Only a
-/// track that is absent or has no text is passed over, never a failed download.
+/// The first planned track with text. Only one that has none is passed over,
+/// never a failed download.
 fn captions(
-    metadata: &Metadata,
+    plan: select::Plan,
     info: &Path,
     dir: &Path,
     session: &Session,
 ) -> Result<Captions, Error> {
-    let automatic = automatic_tracks(metadata);
-    let original = original_language(metadata, &automatic)?;
-
-    match human_track(metadata, original) {
-        Ok(code) => {
-            let cues = download(info, dir, &code, Source::ManualCaptions, session)?;
-            let segments = cleanup::normalize(&cues, false);
-            if !segments.is_empty() {
-                return Ok(Captions {
-                    language: code,
-                    source: Source::ManualCaptions,
-                    segments,
-                    raw_segments: cues.into_iter().map(|cue| cue.segment).collect(),
-                });
-            }
+    for candidate in plan.candidates {
+        let manual = candidate.track.kind == TrackKind::Manual;
+        // A human track that was left out is not an absent one.
+        if !manual && session.captions_withheld.get() {
+            return Err(captions_withheld());
         }
-        Err(error) if error.code == ErrorCode::NoCaptions => {}
-        Err(error) => return Err(error),
+        let source = if manual {
+            Source::ManualCaptions
+        } else {
+            Source::AutomaticCaptions
+        };
+        let cues = download(info, dir, &candidate.key, source, session)?;
+        let segments = cleanup::normalize(&cues, !manual);
+        if !segments.is_empty() {
+            return Ok(Captions {
+                track: candidate.track,
+                language: candidate.language,
+                source,
+                segments,
+                raw_segments: cues.into_iter().map(|cue| cue.segment).collect(),
+            });
+        }
     }
-    // A human track that was left out is not an absent one.
-    if session.captions_withheld.get() {
-        return Err(captions_withheld());
-    }
-
-    let track = original
-        .and_then(|original| automatic_track(&automatic, original))
-        .ok_or_else(no_captions)?;
-    let cues = download(info, dir, track, Source::AutomaticCaptions, session)?;
-    let segments = cleanup::normalize(&cues, true);
-    if segments.is_empty() {
-        return Err(no_captions());
-    }
-    Ok(Captions {
-        language: spoken(track).to_owned(),
-        source: Source::AutomaticCaptions,
-        segments,
-        raw_segments: cues.into_iter().map(|cue| cue.segment).collect(),
-    })
+    Err(plan.exhausted)
 }
 
 fn download(
@@ -344,7 +352,7 @@ fn ambiguous(tracks: &[&str]) -> Error {
             "cannot tell which caption track is the original language: {}",
             tracks.join(", ")
         ),
-        "Choosing a caption language is not supported yet.",
+        "Choose one with `--lang CODE`.",
     )
 }
 

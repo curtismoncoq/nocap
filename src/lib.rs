@@ -25,6 +25,10 @@ pub fn inspect(input: &str, credentials: &Credentials) -> Result<youtube::Info, 
 }
 
 /// The transcript of one YouTube link or video ID.
-pub fn retrieve(input: &str, credentials: &Credentials) -> Result<transcript::Transcript, Error> {
-    youtube::retrieve(&input::parse(input)?, credentials)
+pub fn retrieve(
+    input: &str,
+    credentials: &Credentials,
+    languages: &youtube::Languages,
+) -> Result<transcript::Transcript, Error> {
+    youtube::retrieve(&input::parse(input)?, credentials, languages)
 }

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use nocap::recommend::Preference;
+use nocap::youtube::Languages;
 use nocap::{Credentials, Error, ErrorCode};
 
 /// Readable, attributable transcripts of YouTube videos.
@@ -38,6 +39,14 @@ pub struct Args {
     /// Print the original caption text, without cleanup
     #[arg(long)]
     pub raw: bool,
+
+    /// Read captions in this language; an existing translation only by its exact code
+    #[arg(long, value_name = "CODE", conflicts_with_all = ["info", "chapters"])]
+    lang: Option<String>,
+
+    /// Use this audio track; a dub has only the captions recognised from it
+    #[arg(long, value_name = "CODE", conflicts_with_all = ["info", "chapters"])]
+    audio_lang: Option<String>,
 
     /// Suppress progress; errors are still reported
     #[arg(long)]
@@ -100,6 +109,13 @@ pub enum Models {
 }
 
 impl Args {
+    pub fn languages(&self) -> Languages {
+        Languages {
+            captions: self.lang.clone(),
+            audio: self.audio_lang.clone(),
+        }
+    }
+
     pub fn credentials(&self) -> Credentials {
         match (&self.cookies, &self.cookies_from_browser) {
             (Some(file), _) => Credentials::CookieFile(file.clone()),
