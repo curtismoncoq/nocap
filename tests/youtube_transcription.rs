@@ -189,7 +189,7 @@ fn a_video_without_captions_is_transcribed() {
     assert_eq!(temporary_files(&sandbox), 0);
 }
 
-/// The names of the cached transcripts.
+/// The names of the cached captions and video records.
 fn cached(sandbox: &Sandbox) -> Vec<String> {
     let videos = fs::read_dir(sandbox.path("cache/nocap/transcripts"));
     videos
@@ -197,19 +197,8 @@ fn cached(sandbox: &Sandbox) -> Vec<String> {
         .flatten()
         .flat_map(|video| fs::read_dir(video.unwrap().path()).unwrap())
         .map(|file| file.unwrap().file_name().into_string().unwrap())
-        .filter(|name| name.ends_with(".json"))
+        .filter(|name| name.ends_with(".json") && !name.starts_with("transcription."))
         .collect()
-}
-
-#[test]
-fn a_transcription_is_never_cached() {
-    let sandbox = sandbox(&video());
-
-    document(&sandbox, &[]);
-    document(&sandbox, &[]);
-
-    assert_eq!(cached(&sandbox), Vec::<String>::new());
-    assert_eq!(downloads(&sandbox).len(), 2);
 }
 
 #[test]
@@ -577,7 +566,7 @@ fn a_failed_model_download_leaves_the_audio_alone() {
 #[test]
 fn audio_download_failures_are_classified_retried_and_private() {
     for (stderr, status, code, calls) in [
-        ("HTTP Error 403: Forbidden", 4, "EXTRACTION_FAILED", 2),
+        ("HTTP Error 404: Not Found", 4, "EXTRACTION_FAILED", 2),
         ("HTTP Error 429: Too Many Requests", 4, "RATE_LIMITED", 4),
     ] {
         let sandbox = sandbox(&video());
@@ -596,6 +585,42 @@ fn audio_download_failures_are_classified_retried_and_private() {
         assert_eq!(sandbox.calls().len(), calls, "{code}");
         assert_eq!(temporary_files(&sandbox), 0);
     }
+}
+
+/// YouTube now and then hands out a link that it then refuses for good.
+#[test]
+fn a_refused_audio_link_is_replaced_by_a_new_one() {
+    const REFUSED: &str = "ERROR: unable to download video data: HTTP Error 403: Forbidden \
+                           https://signed.invalid/secret\n";
+    // Every even call is a download, after the metadata it reads.
+    for refusals in [1, 2] {
+        let sandbox = sandbox(&dubbed());
+        for n in 1..=refusals {
+            sandbox.fail_attempt(2 * n, REFUSED);
+        }
+
+        let transcript = document(
+            &sandbox,
+            &["--transcribe", "--audio-lang", "fr", "--model", NANO],
+        );
+
+        assert_eq!(transcript["audio_track"]["id"], "fr");
+        assert_eq!(downloads(&sandbox), vec!["251-4"; refusals + 1]);
+        assert_eq!(sandbox.calls().len(), 2 * (refusals + 1));
+        assert_eq!(temporary_files(&sandbox), 0);
+    }
+
+    let sandbox = sandbox(&video());
+    for n in 1..=4 {
+        sandbox.fail_attempt(2 * n, REFUSED);
+    }
+
+    let error = assert_failed(&sandbox, &[], 4, "EXTRACTION_FAILED");
+
+    assert!(error.contains("refused the audio download"), "{error}");
+    assert!(!error.contains("secret"), "{error}");
+    assert_eq!(sandbox.calls().len(), 6);
+    assert_eq!(temporary_files(&sandbox), 0);
 }
 
 #[test]

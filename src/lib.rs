@@ -24,10 +24,12 @@ pub mod recommend;
 pub mod remove;
 pub mod section;
 pub mod setup;
+mod slot;
 pub mod storage;
 mod tag;
 pub mod temp;
 pub mod transcript;
+mod transcriptions;
 pub mod youtube;
 
 pub use access::Credentials;

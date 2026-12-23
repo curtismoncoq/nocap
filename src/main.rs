@@ -110,12 +110,13 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
     // A file uses no cookies, so none that are configured are looked at.
     let transcript = match input::local_path(input) {
         Some(path) => {
-            check_local(args, &selection, &languages)?;
+            check_local(args, config, &selection, &languages)?;
             let request = local::Request {
                 model: args.model.as_deref(),
                 language: languages.captions.as_deref(),
                 window: selection.window(&[], None)?,
                 forced: args.transcribe,
+                reuse: args.reuse(),
             };
             local::transcribe(path, &request, config)?
         }
@@ -184,9 +185,10 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
 }
 
 /// Selections that a local file cannot honour, rather than ignoring them.
-/// `--no-cache` is not among them: files are never cached, so it holds.
+/// `--no-cache` is not among them: it holds whether files are cached or not.
 fn check_local(
     args: &cli::Args,
+    config: &config::Config,
     selection: &Selection,
     languages: &Languages,
 ) -> Result<(), Error> {
@@ -195,10 +197,10 @@ fn check_local(
             "--captions-only forbids transcription, and a local file has no captions",
             "Leave out --captions-only.",
         )
-    } else if args.reuse() == Reuse::Refresh {
+    } else if args.reuse() == Reuse::Refresh && !config.cache_local_files {
         (
-            "--refresh replaces a cached transcript; local files are never cached",
-            "Leave out --refresh; every run transcribes the file again.",
+            "--refresh replaces a cached transcript; local files are not cached",
+            "Leave out --refresh, or set local_files = true under [cache] in the configuration.",
         )
     } else if args.has_cookie_flags() {
         (

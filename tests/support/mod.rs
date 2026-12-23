@@ -2,6 +2,8 @@
 //! environment and a substitute yt-dlp that replays fixtures.
 #![allow(dead_code)] // Each test file uses a different subset.
 
+pub mod speech;
+
 use std::fs;
 use std::io::{Read, Write};
 use std::os::fd::{FromRawFd, OwnedFd};

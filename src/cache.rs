@@ -1,9 +1,15 @@
-//! Complete YouTube transcripts on disk, and the lock that makes identical
-//! requests share one extraction.
+//! Transcripts on disk, and the locks that make identical requests share one
+//! extraction or transcription.
 //!
-//! One private directory per video holds an entry for each caption track, the
-//! record of what the video offers (see `youtube`) and the lock files. Anything
-//! unreadable, damaged or written by another version is simply not there.
+//! One private directory per video, or per local file, holds an entry for each
+//! caption track and each transcription, the record of what a video offers (see
+//! `youtube`) and the lock files. Anything unreadable, damaged or written by
+//! another version is simply not there.
+//!
+//! Locks are taken in one order, so they cannot deadlock: that of a whole
+//! request that may transcribe, then that of reading its captions, which is
+//! released before transcribing, then the download lock of the weights, then a
+//! job slot (see `slot`).
 //!
 //! `storage` lists and clears these files by name, so a new kind of entry must
 //! be named `<kind>.<key>.json`, with a kind of lowercase letters and `_`.
@@ -13,17 +19,19 @@ use std::fs::{self, DirBuilder, File, TryLockError};
 use std::io::{self, Read, Seek, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::section::Window;
 use crate::transcript::Transcript;
 use crate::youtube::TrackKind;
 use crate::{Error, ErrorCode, progress};
 
 /// Bumped when records change shape or text is processed differently.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// What a request may do with the cache. Authenticated requests never use it,
 /// whatever this says.
@@ -46,13 +54,37 @@ struct Record<T> {
 /// How much of the recording an entry's text covers.
 #[derive(Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
-enum Coverage {
+pub(crate) enum Coverage {
     Full,
-    /// Seconds of the original video.
+    /// Seconds of the recording. Without an `end`, to where it ends.
     Partial {
         start: f64,
-        end: f64,
+        end: Option<f64>,
     },
+}
+
+impl Coverage {
+    /// Of a transcript of `window` in a recording `duration` seconds long.
+    pub(crate) fn of(window: Window, duration: Option<f64>) -> Self {
+        let to_the_end = window.end.is_infinite() || duration.is_some_and(|d| window.end >= d);
+        if window.start <= 0.0 && to_the_end {
+            Self::Full
+        } else {
+            Self::Partial {
+                start: window.start,
+                end: (!to_the_end).then_some(window.end),
+            }
+        }
+    }
+
+    /// Whether all of `window` is covered.
+    pub(crate) fn covers(&self, window: Window, duration: Option<f64>) -> bool {
+        let Self::Partial { start, end } = *self else {
+            return true;
+        };
+        let wanted = duration.map_or(window.end, |d| d.min(window.end));
+        start <= window.start && end.is_none_or(|end| wanted <= end)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -109,6 +141,26 @@ impl Video {
             Ok(())
         };
         write().is_ok()
+    }
+
+    /// Every entry of one kind, the newest first.
+    pub(crate) fn newest<T: DeserializeOwned>(&self, kind: &str) -> Vec<T> {
+        let prefix = format!("{kind}.");
+        let mut names: Vec<(SystemTime, String)> = fs::read_dir(&self.directory)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let written = entry.metadata().ok()?.modified().ok()?;
+                (name.starts_with(&prefix) && name.ends_with(".json")).then_some((written, name))
+            })
+            .collect();
+        names.sort_by(|a, b| b.cmp(a));
+        names
+            .iter()
+            .filter_map(|(_, name)| self.read(name))
+            .collect()
     }
 
     /// The complete transcript of one track: `Some(None)` when the track is
@@ -176,11 +228,18 @@ impl Video {
         let result = extract();
         let outcome = match &result {
             Ok((_, true)) => Some(Outcome::Saved),
-            // These depend on the process that had them.
+            // These depend on the process that had them: its machine or its
+            // settings. All come cheaply to the next one.
             Err(error)
                 if !matches!(
                     error.code,
-                    ErrorCode::MissingDependency | ErrorCode::IoError
+                    ErrorCode::MissingDependency
+                        | ErrorCode::IoError
+                        | ErrorCode::CacheError
+                        | ErrorCode::InvalidConfig
+                        | ErrorCode::DurationLimit
+                        | ErrorCode::UnsupportedPlatform
+                        | ErrorCode::ModelUnavailable
                 ) =>
             {
                 Some(Outcome::Failed(error.clone()))

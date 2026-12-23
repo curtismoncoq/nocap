@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use crate::{Error, ErrorCode};
 
-const RETRIES: u32 = 2;
+pub const RETRIES: u32 = 2;
 
 /// A server asking for longer than this is reported instead of waited for.
 const LONGEST_WAIT: u64 = 60;
@@ -53,6 +53,19 @@ pub fn diagnose(stdout: &[u8], stderr: &[u8], authenticated: bool, attempt: u32)
     let retry_after = (transient && attempt < RETRIES)
         .then(|| retry_unit() * u32::try_from(asked.max(1 << attempt)).unwrap_or(u32::MAX));
     Failure { error, retry_after }
+}
+
+/// The wait after failed attempt number `attempt`, counted from 0, when the
+/// server asked for none.
+pub fn backoff(attempt: u32) -> Duration {
+    retry_unit() * (1 << attempt)
+}
+
+/// Whether the media itself was refused, rather than the video or captions.
+pub fn is_audio_refused(stderr: &[u8]) -> bool {
+    String::from_utf8_lossy(stderr)
+        .lines()
+        .any(|line| line.contains("unable to download video data: HTTP Error 403"))
 }
 
 /// What the backoff and server delays are counted in.
