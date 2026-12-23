@@ -1,7 +1,9 @@
 //! Core of nocap. Nothing here depends on argument parsing.
 
+pub mod access;
 pub mod cleanup;
 pub mod error;
+mod failure;
 pub mod hub;
 pub mod input;
 pub mod json;
@@ -11,9 +13,10 @@ pub mod progress;
 pub mod transcript;
 pub mod youtube;
 
+pub use access::Credentials;
 pub use error::{Error, ErrorCode};
 
 /// The transcript of one YouTube link or video ID.
-pub fn retrieve(input: &str) -> Result<transcript::Transcript, Error> {
-    youtube::retrieve(&input::parse(input)?)
+pub fn retrieve(input: &str, credentials: &Credentials) -> Result<transcript::Transcript, Error> {
+    youtube::retrieve(&input::parse(input)?, credentials)
 }

@@ -64,6 +64,12 @@ impl Sandbox {
         fs::write(self.path("fake").join(name), contents).unwrap();
     }
 
+    /// Make the nth yt-dlp invocation fail with this stderr.
+    pub fn fail_attempt(&self, n: usize, stderr: &str) {
+        self.fake(&format!("attempt.{n}.stderr"), stderr);
+        self.fake(&format!("attempt.{n}.exit"), "1");
+    }
+
     /// The command under test, for tests that need to adjust it.
     pub fn command(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nocap"));
@@ -77,7 +83,9 @@ impl Sandbox {
             .env("XDG_DATA_HOME", self.path("data"))
             .env("HF_HOME", self.path("hf"))
             .env("TMPDIR", self.path("tmp"))
-            .env("NOCAP_FAKE_DIR", self.path("fake"));
+            .env("NOCAP_FAKE_DIR", self.path("fake"))
+            // Retry backoff without real waiting.
+            .env("NOCAP_RETRY_UNIT_MS", "1");
         command
     }
 

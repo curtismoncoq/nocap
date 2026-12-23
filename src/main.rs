@@ -33,7 +33,10 @@ fn run() -> Result<(), Error> {
         progress::enable();
     }
     // Clap requires an input when there is no subcommand.
-    let transcript = nocap::retrieve(&args.input.unwrap_or_default());
+    let transcript = nocap::retrieve(
+        args.input.as_deref().unwrap_or_default(),
+        &args.credentials(),
+    );
     progress::finish();
     let transcript = transcript?;
     print(&if args.json {

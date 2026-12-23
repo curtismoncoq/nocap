@@ -6,12 +6,15 @@ use std::fs;
 use std::io;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::thread;
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use url::Url;
 
+use crate::access::{Credentials, Session};
 use crate::cleanup::{self, Cue};
+use crate::failure::{self, extraction_failed};
 use crate::input::Video;
 use crate::transcript::{Segment, Source, Transcript};
 use crate::{Error, ErrorCode, progress};
@@ -24,6 +27,19 @@ const ISOLATION: &[&str] = &[
     "--no-cookies",
     "--no-cookies-from-browser",
     "--no-playlist",
+    // Retrying is done here, so yt-dlp's own retries would multiply it.
+    "--retries",
+    "0",
+    "--fragment-retries",
+    "0",
+    "--extractor-retries",
+    "0",
+    "--file-access-retries",
+    "0",
+    // Makes a failed caption download report an error.
+    "--abort-on-error",
+    // The only way yt-dlp shows a server's Retry-After, on stdout.
+    "--print-traffic",
 ];
 
 #[derive(Deserialize)]
@@ -45,14 +61,34 @@ struct Format {
     url: Option<String>,
 }
 
-pub fn retrieve(video: &Video) -> Result<Transcript, Error> {
+pub fn retrieve(video: &Video, credentials: &Credentials) -> Result<Transcript, Error> {
+    let session = Session::open(credentials)?;
+    fetch(video, &session).map_err(|error| {
+        if error.code == ErrorCode::NoCaptions && session.captions_withheld.get() {
+            captions_withheld()
+        } else {
+            error
+        }
+    })
+}
+
+fn fetch(video: &Video, session: &Session) -> Result<Transcript, Error> {
     let url = video.canonical_url();
     let workdir = tempfile::tempdir().map_err(io_error)?;
 
     progress::step("Fetching metadata");
-    let json = yt_dlp(["--dump-single-json", "--", &url])?;
-    let metadata: Metadata = serde_json::from_slice(&json)
+    let mut json = json_document(&yt_dlp(
+        session,
+        // --write-subs writes nothing here, but without it yt-dlp keeps quiet
+        // about captions it had to leave out.
+        ["--dump-single-json", "--write-subs", "--", &url],
+    )?)?;
+    let metadata = Metadata::deserialize(&json)
         .map_err(|_| extraction_failed("yt-dlp returned unreadable metadata"))?;
+    // With it, yt-dlp answers a failed download by extracting all over again.
+    if let Some(fields) = json.as_object_mut() {
+        fields.remove("webpage_url");
+    }
     if matches!(
         metadata.live_status.as_deref(),
         Some("is_live" | "is_upcoming")
@@ -65,9 +101,9 @@ pub fn retrieve(video: &Video) -> Result<Transcript, Error> {
     }
 
     let info = workdir.path().join("info.json");
-    fs::write(&info, &json).map_err(io_error)?;
+    fs::write(&info, json.to_string()).map_err(io_error)?;
     progress::step("Fetching captions");
-    let captions = captions(&metadata, &info, workdir.path())?;
+    let captions = captions(&metadata, &info, workdir.path(), session)?;
 
     Ok(Transcript {
         video_id: video.id.clone(),
@@ -93,13 +129,18 @@ struct Captions {
 
 /// The original-language human captions, or else the automatic ones. Only a
 /// track that is absent or has no text is passed over, never a failed download.
-fn captions(metadata: &Metadata, info: &Path, dir: &Path) -> Result<Captions, Error> {
+fn captions(
+    metadata: &Metadata,
+    info: &Path,
+    dir: &Path,
+    session: &Session,
+) -> Result<Captions, Error> {
     let automatic = automatic_tracks(metadata);
     let original = original_language(metadata, &automatic)?;
 
     match human_track(metadata, original) {
         Ok(code) => {
-            let cues = download(info, dir, &code, Source::ManualCaptions)?;
+            let cues = download(info, dir, &code, Source::ManualCaptions, session)?;
             let segments = cleanup::normalize(&cues, false);
             if !segments.is_empty() {
                 return Ok(Captions {
@@ -113,11 +154,15 @@ fn captions(metadata: &Metadata, info: &Path, dir: &Path) -> Result<Captions, Er
         Err(error) if error.code == ErrorCode::NoCaptions => {}
         Err(error) => return Err(error),
     }
+    // A human track that was left out is not an absent one.
+    if session.captions_withheld.get() {
+        return Err(captions_withheld());
+    }
 
     let track = original
         .and_then(|original| automatic_track(&automatic, original))
         .ok_or_else(no_captions)?;
-    let cues = download(info, dir, track, Source::AutomaticCaptions)?;
+    let cues = download(info, dir, track, Source::AutomaticCaptions, session)?;
     let segments = cleanup::normalize(&cues, true);
     if segments.is_empty() {
         return Err(no_captions());
@@ -130,14 +175,20 @@ fn captions(metadata: &Metadata, info: &Path, dir: &Path) -> Result<Captions, Er
     })
 }
 
-fn download(info: &Path, dir: &Path, track: &str, source: Source) -> Result<Vec<Cue>, Error> {
+fn download(
+    info: &Path,
+    dir: &Path,
+    track: &str,
+    source: Source,
+    session: &Session,
+) -> Result<Vec<Cue>, Error> {
     // Separate names, so an empty human file cannot pass for the automatic one.
     let (flag, name) = match source {
         Source::AutomaticCaptions => ("--write-auto-subs", "auto"),
         _ => ("--write-subs", "captions"),
     };
     let template = format!("{name}.%(ext)s");
-    yt_dlp([
+    let args = [
         OsStr::new("--load-info-json"),
         info.as_os_str(),
         OsStr::new("--skip-download"),
@@ -150,7 +201,8 @@ fn download(info: &Path, dir: &Path, track: &str, source: Source) -> Result<Vec<
         dir.as_os_str(),
         OsStr::new("--output"),
         OsStr::new(&template),
-    ])?;
+    ];
+    yt_dlp(session, args)?;
     let captions = fs::read(dir.join(format!("{name}.{track}.json3")))
         .map_err(|_| extraction_failed("yt-dlp did not write the caption track"))?;
     parse_json3(&captions)
@@ -278,29 +330,63 @@ fn ambiguous(tracks: &[&str]) -> Error {
 }
 
 /// Run yt-dlp with isolated settings, without a shell, and return its stdout.
-fn yt_dlp<I, S>(args: I) -> Result<Vec<u8>, Error>
+fn yt_dlp<I, S>(session: &Session, args: I) -> Result<Vec<u8>, Error>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let output = Command::new("yt-dlp")
-        .args(ISOLATION)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => Error::new(
-                ErrorCode::MissingDependency,
-                "yt-dlp is not installed or not on PATH",
-                "Install yt-dlp, for example with `brew install yt-dlp`.",
-            ),
-            _ => io_error(error),
-        })?;
-    if !output.status.success() {
-        // Its stderr can contain private URLs, so it is not repeated here.
-        return Err(extraction_failed("yt-dlp could not extract this video"));
+    let args: Vec<S> = args.into_iter().collect();
+    for attempt in 0.. {
+        let output = Command::new("yt-dlp")
+            .args(ISOLATION)
+            .args(&session.args)
+            .args(&args)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::NotFound => Error::new(
+                    ErrorCode::MissingDependency,
+                    "yt-dlp is not installed or not on PATH",
+                    "Install yt-dlp, for example with `brew install yt-dlp`.",
+                ),
+                _ => io_error(error),
+            })?;
+        if output.status.success() {
+            if String::from_utf8_lossy(&output.stderr)
+                .contains("missing subtitles languages because a PO token")
+            {
+                session.captions_withheld.set(true);
+            }
+            return Ok(output.stdout);
+        }
+        let failure = failure::diagnose(
+            &output.stdout,
+            &output.stderr,
+            session.authenticated,
+            attempt,
+        );
+        match failure.retry_after {
+            Some(delay) => thread::sleep(delay),
+            None => return Err(failure.error),
+        }
     }
-    Ok(output.stdout)
+    unreachable!("the last attempt returns")
+}
+
+/// The JSON document among the traffic lines `--print-traffic` adds to stdout.
+fn json_document(stdout: &[u8]) -> Result<serde_json::Value, Error> {
+    let mut start = 0;
+    for line in stdout.split_inclusive(|byte| *byte == b'\n') {
+        if line.starts_with(b"{") {
+            break;
+        }
+        start += line.len();
+    }
+    serde_json::Deserializer::from_slice(&stdout[start..])
+        .into_iter()
+        .next()
+        .and_then(Result::ok)
+        .ok_or_else(|| extraction_failed("yt-dlp returned unreadable metadata"))
 }
 
 /// YouTube's `json3` caption format.
@@ -378,12 +464,8 @@ fn no_captions() -> Error {
     )
 }
 
-fn extraction_failed(message: &str) -> Error {
-    Error::new(
-        ErrorCode::ExtractionFailed,
-        message,
-        "Check that the video plays in a browser, then update yt-dlp.",
-    )
+fn captions_withheld() -> Error {
+    extraction_failed("YouTube withheld captions that need a PO token")
 }
 
 fn io_error(error: io::Error) -> Error {
