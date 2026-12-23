@@ -520,7 +520,7 @@ fn parse_json3(bytes: &[u8]) -> Result<Vec<Cue>, Error> {
             (!text.trim().is_empty()).then(|| Cue {
                 segment: Segment {
                     start,
-                    end: start + event.d_duration_ms as f64 / 1000.0,
+                    end: event.t_start_ms.saturating_add(event.d_duration_ms) as f64 / 1000.0,
                     text,
                 },
                 last_word: word_timed.then(|| start + offset.unwrap_or(0) as f64 / 1000.0),

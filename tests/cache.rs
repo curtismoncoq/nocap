@@ -480,12 +480,19 @@ fn the_cache_is_private_and_holds_no_links() {
     }
 }
 
+/// The entry as another version of nocap would have written it.
+fn outdated(entry: &str) -> String {
+    let (before, after) = entry.split_once("\"version\":").unwrap();
+    let rest = after.trim_start_matches(|c: char| c.is_ascii_digit());
+    format!("{before}\"version\":0{rest}")
+}
+
 #[test]
 fn damaged_and_outdated_entries_are_misses() {
     let damage: [fn(&str) -> String; 4] = [
         |_| "not json".to_owned(),
         |entry| entry[..entry.len() / 2].to_owned(),
-        |entry| entry.replace("\"version\":1", "\"version\":0"),
+        outdated,
         |entry| entry.replace("dQw4w9WgXcQ", "aaaaaaaaaaa"),
     ];
     for damage in damage {
@@ -903,11 +910,8 @@ fn damaged_and_outdated_entries_are_listed_and_cleared() {
     let sandbox = video();
     read(&sandbox, &[]);
     let written = entry(&sandbox, "captions.en");
-    let outdated =
-        fs::read_to_string(&written)
-            .unwrap()
-            .replacen("\"version\":1", "\"version\":0", 1);
-    fs::write(&written, outdated).unwrap();
+    let old = outdated(&fs::read_to_string(&written).unwrap());
+    fs::write(&written, old).unwrap();
     fs::write(sandbox.path(&format!("{VIDEO}/video.json")), [0xff, b'{']).unwrap();
     fs::write(sandbox.path(&format!("{VIDEO}/manual.de.json")), "[1, 2").unwrap();
     // A kind of entry that does not exist yet.

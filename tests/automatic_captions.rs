@@ -298,6 +298,44 @@ fn keeps_legitimately_repeated_wording() {
 }
 
 #[test]
+fn reads_each_line_of_layered_captions_once() {
+    // Styled captions, seen on real videos: every cue comes twice, as text and
+    // as its outline, padded with zero-width spaces.
+    let cues = [
+        (
+            133,
+            1801,
+            "\u{200b}\u{200b} \u{200b}I've\u{200b} \n\u{200b}recreated it\u{200b}",
+        ),
+        (
+            133,
+            1801,
+            "\u{200b}\u{200b} \u{200b}I've\u{200b} \n\u{200b}recreated it\u{200b}",
+        ),
+        (1934, 1000, "\u{200b}in real life\u{200b}"),
+        (1934, 1000, "\u{200b}in real life\u{200b}"),
+        // Two lines at the same time that differ are both speech.
+        (3000, 1000, "- Yes."),
+        (3000, 1000, "- No."),
+    ];
+
+    assert_eq!(
+        human(&cues, &[URL]),
+        "I've recreated it in real life - Yes. - No.\n"
+    );
+}
+
+#[test]
+fn end_times_carry_no_rounding_noise() {
+    let sandbox = Sandbox::with_fixture("talk");
+    sandbox.fake("captions.en.json3", &track(&[(31_129, 1668, "a")]));
+
+    let run = sandbox.run(&["--json", URL]);
+
+    assert!(run.stdout.contains(r#""end":32.797,"#), "{}", run.stdout);
+}
+
+#[test]
 fn decodes_entities_and_normalizes_whitespace_without_changing_words() {
     let cues = [
         (

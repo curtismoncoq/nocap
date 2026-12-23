@@ -12,6 +12,10 @@ pub struct Cue {
 /// Seconds allowed for the last word of a word-timed cue to be spoken.
 const WORD_LENGTH: f64 = 1.0;
 
+/// Invisible padding in styled captions. Zero-width joiners are not padding:
+/// they change how letters and emoji are written.
+const ZERO_WIDTH: [char; 3] = ['\u{200b}', '\u{2060}', '\u{feff}'];
+
 /// Decodes entities, normalizes whitespace and reconciles rolling overlap.
 ///
 /// Automatic captions are `rolling`: a line stays on screen while the next one
@@ -19,9 +23,13 @@ const WORD_LENGTH: f64 = 1.0;
 pub fn normalize(cues: &[Cue], rolling: bool) -> Vec<Segment> {
     let mut segments: Vec<Segment> = Vec::new();
     let mut previous: Option<(Vec<String>, f64)> = None;
+    // The cues shown over exactly the same time as the current one.
+    let mut layers: Vec<Vec<String>> = Vec::new();
+    let mut shown_at = None;
     for cue in cues {
         let Segment { start, end, .. } = cue.segment;
         let lines: Vec<String> = html_escape::decode_html_entities(&cue.segment.text)
+            .replace(ZERO_WIDTH, "")
             .lines()
             .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
             .filter(|line| !line.is_empty())
@@ -29,6 +37,16 @@ pub fn normalize(cues: &[Cue], rolling: bool) -> Vec<Segment> {
         if lines.is_empty() {
             continue;
         }
+        // Styled captions draw a line several times, for example its outline.
+        // Speech that is really repeated has times of its own.
+        if shown_at != Some((start, end)) {
+            shown_at = Some((start, end));
+            layers.clear();
+        }
+        if layers.contains(&lines) {
+            continue;
+        }
+        layers.push(lines.clone());
 
         let carried = match &previous {
             Some((shown, shown_until)) if start < *shown_until => carried_over(shown, &lines),

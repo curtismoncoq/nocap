@@ -23,7 +23,7 @@ use crate::youtube::TrackKind;
 use crate::{Error, ErrorCode, progress};
 
 /// Bumped when records change shape or text is processed differently.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// What a request may do with the cache. Authenticated requests never use it,
 /// whatever this says.
