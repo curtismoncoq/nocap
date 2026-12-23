@@ -140,8 +140,9 @@ fn an_empty_automatic_track_is_missing_captions() {
 
 #[test]
 fn never_uses_machine_translations_or_other_languages() {
-    const TRANSLATED: &str = r#"[{"url": "https://example.invalid/t?lang=en&tlang=xx"}]"#;
-    const ORIGINAL: &str = r#"[{"url": "https://example.invalid/t?lang=en"}]"#;
+    const TRANSLATED: &str =
+        r#"[{"ext": "json3", "url": "https://example.invalid/t?lang=en&tlang=xx"}]"#;
+    const ORIGINAL: &str = r#"[{"ext": "json3", "url": "https://example.invalid/t?lang=en"}]"#;
     for info in [
         // Translations into the original language, or with nothing to prove otherwise.
         format!(r#"{{"language": "de", "automatic_captions": {{"de": {TRANSLATED}}}}}"#),
@@ -164,6 +165,45 @@ fn never_uses_machine_translations_or_other_languages() {
 }
 
 #[test]
+fn ignores_hls_copies_of_human_subtitles_listed_as_automatic() {
+    let hls =
+        r#"{"ext": "vtt", "protocol": "m3u8_native", "url": "https://example.invalid/s.m3u8"}"#;
+    let translated = r#"{"ext": "json3", "url": "https://example.invalid/t?lang=en&tlang=de"}"#;
+    for tracks in [
+        format!(r#""de": [{hls}]"#),
+        format!(r#""de": [{hls}, {translated}]"#),
+        format!(r#""de-orig": [{hls}]"#),
+    ] {
+        let sandbox = Sandbox::with_fixture("rolling");
+        sandbox.fake(
+            "info.json",
+            &format!(r#"{{"language": "de", "automatic_captions": {{{tracks}}}}}"#),
+        );
+
+        let run = sandbox.run(&[URL]);
+
+        assert_eq!(run.code, 3, "{tracks}");
+        assert_eq!(subtitle_calls(&sandbox).len(), 0, "{tracks}");
+    }
+}
+
+#[test]
+fn reads_the_json3_entry_listed_after_an_hls_one() {
+    let sandbox = Sandbox::with_fixture("rolling");
+    sandbox.fake(
+        "info.json",
+        r#"{"language": "en", "automatic_captions": {"en": [
+            {"ext": "vtt", "protocol": "m3u8_native", "url": "https://example.invalid/s.m3u8"},
+            {"ext": "json3", "url": "https://example.invalid/t?lang=en"}]}}"#,
+    );
+    sandbox.fake("auto.en.json3", &track(&[(0, 1000, "words")]));
+
+    let run = sandbox.run(&[URL]);
+
+    assert_eq!(transcript(&run), "words\n");
+}
+
+#[test]
 fn accepts_an_untranslated_track_without_the_orig_label() {
     for language in [r#""language": "yue","#, ""] {
         let sandbox = Sandbox::with_fixture("rolling");
@@ -171,8 +211,8 @@ fn accepts_an_untranslated_track_without_the_orig_label() {
             "info.json",
             &format!(
                 r#"{{{language} "automatic_captions": {{
-                    "de": [{{"url": "https://example.invalid/t?lang=yue&tlang=de"}}],
-                    "yue": [{{"url": "https://example.invalid/t?lang=yue"}}]}}}}"#
+                    "de": [{{"ext": "json3", "url": "https://example.invalid/t?lang=yue&tlang=de"}}],
+                    "yue": [{{"ext": "json3", "url": "https://example.invalid/t?lang=yue"}}]}}}}"#
             ),
         );
         sandbox.fake("auto.yue.json3", &track(&[(0, 1000, "words")]));
@@ -188,7 +228,8 @@ fn does_not_guess_between_several_recognised_languages() {
     let sandbox = Sandbox::with_fixture("rolling");
     sandbox.fake(
         "info.json",
-        r#"{"automatic_captions": {"en-orig": [], "es-orig": []}}"#,
+        r#"{"automatic_captions": {
+        "en-orig": [{"ext": "json3"}], "es-orig": [{"ext": "json3"}]}}"#,
     );
 
     let run = sandbox.run(&[URL]);

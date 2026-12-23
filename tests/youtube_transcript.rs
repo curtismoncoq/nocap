@@ -70,7 +70,7 @@ fn omits_unknown_metadata_and_finds_the_original_language_from_automatic_caption
     let sandbox = Sandbox::with_fixture("talk");
     sandbox.fake(
         "info.json",
-        r#"{"subtitles": {"de": [], "en-GB": []}, "automatic_captions": {"en-orig": []}}"#,
+        r#"{"subtitles": {"de": [], "en-GB": []}, "automatic_captions": {"en-orig": [{"ext": "json3"}]}}"#,
     );
     std::fs::rename(
         sandbox.path("fake/captions.en.json3"),

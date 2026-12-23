@@ -41,6 +41,7 @@ struct Metadata {
 
 #[derive(Deserialize)]
 struct Format {
+    ext: Option<String>,
     url: Option<String>,
 }
 
@@ -162,8 +163,9 @@ fn safe(code: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Automatic tracks holding recognised speech rather than a machine
-/// translation: yt-dlp labels them `<code>-orig`, or their links ask for none.
+/// Automatic tracks holding recognised speech. yt-dlp also lists machine
+/// translations (their links ask for one with `tlang`) and HLS copies of human
+/// subtitles (never json3) under `automatic_captions`.
 fn automatic_tracks(metadata: &Metadata) -> Vec<&str> {
     let untranslated = |format: &Format| {
         let url = format.url.as_deref().and_then(|url| Url::parse(url).ok());
@@ -174,9 +176,13 @@ fn automatic_tracks(metadata: &Metadata) -> Vec<&str> {
         .iter()
         .flatten()
         .filter(|(code, formats)| {
+            let mut json3 = formats
+                .iter()
+                .filter(|format| format.ext.as_deref() == Some("json3"))
+                .peekable();
             safe(code)
-                && (code.ends_with("-orig")
-                    || !formats.is_empty() && formats.iter().all(untranslated))
+                && json3.peek().is_some()
+                && (code.ends_with("-orig") || json3.all(untranslated))
         })
         .map(|(code, _)| code.as_str())
         .collect()
