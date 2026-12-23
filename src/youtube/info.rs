@@ -96,6 +96,9 @@ struct Offered {
 
 #[derive(Deserialize)]
 struct Format {
+    format_id: Option<String>,
+    abr: Option<f64>,
+    protocol: Option<String>,
     vcodec: Option<String>,
     acodec: Option<String>,
     language: Option<String>,
@@ -184,18 +187,80 @@ pub(super) fn caption_tracks(metadata: &Metadata, original: Option<&str>) -> Vec
         .collect()
 }
 
+impl Format {
+    fn is_audio_only(&self) -> bool {
+        self.vcodec.as_deref() == Some("none") && self.acodec.as_deref() != Some("none")
+    }
+
+    fn is_original(&self) -> bool {
+        self.language_preference == Some(10) || self.noted("original")
+    }
+
+    fn noted(&self, word: &str) -> bool {
+        self.format_note
+            .as_deref()
+            .is_some_and(|note| note.contains(word))
+    }
+
+    /// The order to prefer formats of one track in: enough bitrate for speech
+    /// recognition, not dynamically compressed, one download rather than
+    /// fragments, and then the smallest. Below that bitrate, the largest.
+    fn cost(&self) -> (bool, bool, bool, f64) {
+        /// Kilobits per second. YouTube's usual low formats are about 50.
+        const ADEQUATE: f64 = 40.0;
+        let poor = self.abr.is_some_and(|abr| abr < ADEQUATE);
+        let compressed = self.noted("DRC")
+            || self
+                .format_id
+                .as_deref()
+                .is_some_and(|id| id.ends_with("-drc"));
+        let fragmented = self
+            .protocol
+            .as_deref()
+            .is_some_and(|protocol| protocol.starts_with("m3u8"));
+        let bitrate = self.abr.unwrap_or(f64::INFINITY);
+        (
+            poor,
+            compressed,
+            fragmented,
+            if poor { -bitrate } else { bitrate },
+        )
+    }
+}
+
+/// The yt-dlp format to download for one of [`offered_audio`]'s tracks.
+pub(super) fn audio_format(json: &serde_json::Value, track: &Track) -> Option<String> {
+    let mut formats = Offered::deserialize(json).ok()?.formats.unwrap_or_default();
+    // Exactly the track's language: `en` and `en-US` are different tracks.
+    formats.retain(|format| {
+        format.is_audio_only()
+            && format.language == track.id
+            // yt-dlp reads the ID as a selection expression.
+            && format.format_id.as_deref().is_some_and(is_track_code)
+    });
+    if track.kind == TrackKind::Original && formats.iter().any(Format::is_original) {
+        formats.retain(Format::is_original);
+    }
+    formats
+        .into_iter()
+        .min_by(|a, b| {
+            let (a, b) = (a.cost(), b.cost());
+            (a.0, a.1, a.2)
+                .cmp(&(b.0, b.1, b.2))
+                .then(a.3.total_cmp(&b.3))
+        })?
+        .format_id
+}
+
 /// One track per language of the audio-only formats, grouped by type.
 fn audio_tracks(formats: Option<Vec<Format>>) -> Vec<Track> {
     // Whether any format of the language is marked as the original.
     let mut languages: BTreeMap<Option<String>, bool> = BTreeMap::new();
     for format in formats.into_iter().flatten() {
-        if format.vcodec.as_deref() != Some("none") || format.acodec.as_deref() == Some("none") {
+        if !format.is_audio_only() {
             continue;
         }
-        let original = format.language_preference == Some(10)
-            || format
-                .format_note
-                .is_some_and(|note| note.contains("original"));
+        let original = format.is_original();
         *languages.entry(format.language).or_default() |= original;
     }
 

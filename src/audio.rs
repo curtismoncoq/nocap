@@ -104,9 +104,18 @@ pub fn probe(path: &Path) -> Result<Recording, Error> {
 
 /// That ffmpeg can be run, before anything slow.
 pub fn check_ffmpeg() -> Result<(), Error> {
-    temp::output(Command::new("ffmpeg").arg("-version"))
+    check("ffmpeg")
+}
+
+/// The same for ffprobe, where the file it would read is still to be fetched.
+pub fn check_ffprobe() -> Result<(), Error> {
+    check("ffprobe")
+}
+
+fn check(tool: &str) -> Result<(), Error> {
+    temp::output(Command::new(tool).arg("-version"))
         .map(drop)
-        .map_err(|error| failure("ffmpeg", &error))
+        .map_err(|error| failure(tool, &error))
 }
 
 /// Overlapping chunks of a recording, decoded as they are asked for.

@@ -3,12 +3,13 @@
 mod info;
 mod reuse;
 mod select;
+mod speech;
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 
@@ -25,6 +26,8 @@ use crate::transcript::{Segment, Source, Transcript};
 use crate::{Error, ErrorCode, progress, temp};
 pub use info::{Info, Track, TrackKind, inspect};
 pub use select::Languages;
+pub use speech::{Inference, Options};
+use speech::Pending;
 
 /// Keeps the user's yt-dlp configuration, plugins, cache and cookies out.
 const ISOLATION: &[&str] = &[
@@ -69,98 +72,161 @@ struct Format {
     url: Option<String>,
 }
 
-/// The complete transcript, from the cache where `reuse` allows.
+/// The complete transcript from captions, from the cache where `reuse` allows,
+/// or else the selected part transcribed here, which is never cached.
 pub fn retrieve(
     video: &Video,
     credentials: &Credentials,
     languages: &Languages,
     reuse: Reuse,
+    options: &Options,
 ) -> Result<Transcript, Error> {
     // Authenticated results can be private: they leave no trace, not even a
-    // lock naming the video, and see none.
-    let cache = (reuse != Reuse::Bypass && !credentials.is_authenticated())
-        .then(|| cache::Video::open(&video.id))
-        .flatten();
+    // lock naming the video, and see none. Forced transcription reads no
+    // captions, so the cache has nothing for it.
+    let cache = (reuse != Reuse::Bypass
+        && options.inference != Inference::Forced
+        && !credentials.is_authenticated())
+    .then(|| cache::Video::open(&video.id))
+    .flatten();
     let extract = || {
         let session = Session::open(credentials)?;
-        fetch(video, &session, languages, cache.as_ref()).map_err(|error| {
-            if error.code == ErrorCode::NoCaptions && session.captions_withheld.get() {
-                captions_withheld()
-            } else {
-                error
-            }
-        })
+        fetch(video, session, languages, options.inference, cache.as_ref())
     };
-    match &cache {
+    let found = match &cache {
         Some(cache) => cache.share(
             &[languages.captions.as_deref(), languages.audio.as_deref()],
             reuse == Reuse::Refresh,
-            || reuse::cached(cache, video, languages),
+            || reuse::cached(cache, video, languages).map(|t| Found::Captions(Box::new(t))),
             extract,
         ),
-        None => extract().map(|(transcript, _)| transcript),
+        None => extract().map(|(found, _)| found),
+    }?;
+    // Outside the lock: what may be transcribed differs between requests that
+    // read the same captions.
+    match found {
+        Found::Captions(transcript) => Ok(*transcript),
+        Found::Speech(pending) => speech::transcribe(video, *pending, languages, options),
     }
+}
+
+/// What extraction came to.
+enum Found {
+    Captions(Box<Transcript>),
+    /// The speech is to be transcribed.
+    Speech(Box<Pending>),
 }
 
 /// Also says whether the result was saved in `cache`.
 fn fetch(
     video: &Video,
-    session: &Session,
+    session: Session,
     languages: &Languages,
+    inference: Inference,
     cache: Option<&cache::Video>,
-) -> Result<(Transcript, bool), Error> {
+) -> Result<(Found, bool), Error> {
     let url = video.canonical_url();
     let workdir = temp::Dir::new().map_err(io_error)?;
 
-    let (json, metadata) = fetch_metadata(session, &url)?;
+    let (json, metadata) = fetch_metadata(&session, &url)?;
     let audio_tracks = info::offered_audio(&json)?;
     let audio = select::audio(
         audio_tracks.clone(),
         metadata.language.as_deref(),
         languages.audio.as_deref(),
     )?;
-    let plan = select::captions(
-        &metadata,
-        &audio_tracks,
-        audio.as_ref(),
-        languages.captions.as_deref(),
-        session.captions_withheld.get(),
-    )?;
+    let read = || {
+        let plan = select::captions(
+            &metadata,
+            &audio_tracks,
+            audio.as_ref(),
+            languages.captions.as_deref(),
+            session.captions_withheld.get(),
+        )?;
+        let info = write_info(&workdir, &json)?;
+        progress::step("Fetching captions");
+        captions(plan, &info, workdir.path(), &session)
+    };
+    let captions = match inference {
+        Inference::Forced => None,
+        _ => match read() {
+            Ok(captions) => Some(captions),
+            // Captions left out may exist, so they are not absent ones.
+            Err(error) if session.captions_withheld.get() => {
+                return Err(if error.code == ErrorCode::NoCaptions {
+                    captions_withheld()
+                } else {
+                    error
+                });
+            }
+            Err(error)
+                if inference == Inference::Auto
+                    && speech::can_stand_in(&error, &metadata, audio.as_ref(), languages) =>
+            {
+                None
+            }
+            Err(error) => return Err(error),
+        },
+    };
+    let Some(captions) = captions else {
+        let pending = Pending {
+            session,
+            workdir,
+            json,
+            metadata,
+            audio,
+        };
+        return Ok((Found::Speech(Box::new(pending)), false));
+    };
 
     let offer = reuse::Offer::new(&metadata, &audio_tracks, session.captions_withheld.get());
-    let info = workdir.path().join("info.json");
-    fs::write(&info, json.to_string()).map_err(io_error)?;
-    progress::step("Fetching captions");
-    let captions = captions(plan, &info, workdir.path(), session)?;
-
     let kind = captions.track.kind;
+    // A stream that just ended may not have all its captions yet.
+    let complete = metadata.live_status.as_deref() != Some("post_live");
     let transcript = Transcript {
+        language: Some(captions.language),
+        source: captions.source,
+        caption_track: Some(captions.track),
+        audio_track: audio,
+        segments: captions.segments,
+        raw_segments: captions.raw_segments,
+        ..about(video, metadata)
+    };
+    let saved = cache.filter(|_| complete).is_some_and(|cache| {
+        for (kind, key) in &captions.without_text {
+            cache.save_transcript(*kind, key, None);
+        }
+        cache.save_transcript(kind, &captions.key, Some(&transcript)) && offer.save(cache)
+    });
+    Ok((Found::Captions(Box::new(transcript)), saved))
+}
+
+/// A transcript of the video with its metadata and no speech yet.
+fn about(video: &Video, metadata: Metadata) -> Transcript {
+    Transcript {
         video_id: Some(video.id.clone()),
-        url: Some(url),
+        url: Some(video.canonical_url()),
         title: metadata.title,
         channel: metadata.channel.or(metadata.uploader),
         published: metadata.upload_date.as_deref().and_then(iso_date),
         duration: metadata.duration,
         linked_time: video.linked_time,
-        language: Some(captions.language),
-        source: captions.source,
-        caption_track: Some(captions.track),
-        audio_track: audio,
+        language: None,
+        source: Source::LocalTranscription,
+        caption_track: None,
+        audio_track: None,
         model: None,
         chapters: info::chapters(metadata.chapters),
-        segments: captions.segments,
-        raw_segments: captions.raw_segments,
-    };
-    // A stream that just ended may not have all its captions yet.
-    let saved = cache
-        .filter(|_| metadata.live_status.as_deref() != Some("post_live"))
-        .is_some_and(|cache| {
-            for (kind, key) in &captions.without_text {
-                cache.save_transcript(*kind, key, None);
-            }
-            cache.save_transcript(kind, &captions.key, Some(&transcript)) && offer.save(cache)
-        });
-    Ok((transcript, saved))
+        segments: Vec::new(),
+        raw_segments: Vec::new(),
+    }
+}
+
+/// yt-dlp's metadata on disk, so that later runs need not extract again.
+fn write_info(workdir: &temp::Dir, json: &serde_json::Value) -> Result<PathBuf, Error> {
+    let info = workdir.path().join("info.json");
+    fs::write(&info, json.to_string()).map_err(io_error)?;
+    Ok(info)
 }
 
 struct Captions {
@@ -399,7 +465,7 @@ fn ambiguous(tracks: &[&str]) -> Error {
             "cannot tell which caption track is the original language: {}",
             tracks.join(", ")
         ),
-        "Choose one with `--lang CODE`.",
+        "Choose one with `--lang CODE`, or pass --transcribe to transcribe the audio.",
     )
 }
 
@@ -539,7 +605,7 @@ fn no_captions() -> Error {
     Error::new(
         ErrorCode::NoCaptions,
         "this video has no usable captions in its original language",
-        "Transcribing YouTube audio is not supported yet.",
+        "Leave out --captions-only to transcribe the audio.",
     )
 }
 

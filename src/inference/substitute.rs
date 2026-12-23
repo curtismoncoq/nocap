@@ -18,6 +18,13 @@ pub(super) fn path() -> Option<PathBuf> {
     env::var_os("NOCAP_TEST_INFERENCE").map(PathBuf::from)
 }
 
+/// Leaves a mark, so that tests can see that no engine was loaded.
+pub(super) fn loaded(path: &std::path::Path) {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".loaded");
+    let _ = fs::write(name, "");
+}
+
 pub(super) struct Engine {
     pub path: PathBuf,
     /// Runs so far.

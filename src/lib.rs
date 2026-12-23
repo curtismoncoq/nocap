@@ -43,6 +43,13 @@ pub fn retrieve(
     credentials: &Credentials,
     languages: &youtube::Languages,
     reuse: cache::Reuse,
+    options: &youtube::Options,
 ) -> Result<transcript::Transcript, Error> {
-    youtube::retrieve(&input::parse(input)?, credentials, languages, reuse)
+    youtube::retrieve(
+        &input::parse(input)?,
+        credentials,
+        languages,
+        reuse,
+        options,
+    )
 }

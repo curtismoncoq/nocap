@@ -5,7 +5,8 @@ use std::process::ExitCode;
 
 use nocap::cache::Reuse;
 use nocap::section::{self, Section, Selection};
-use nocap::youtube::Languages;
+use nocap::transcript::Source;
+use nocap::youtube::{self, Inference, Languages};
 use nocap::{
     Error, ErrorCode, config, input, json, language, local, models, output, progress, pull,
     recommend, remove, setup, storage,
@@ -115,22 +116,24 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
         }
         None => {
             let linked_time = input::parse(input)?.linked_time;
-            if args.model.is_some() {
-                return Err(Error::new(
-                    ErrorCode::InvalidInput,
-                    "--model is only for local files; YouTube videos are not transcribed yet",
-                    "Leave out --model to read the video's captions.",
-                ));
-            }
-            if args.transcribe {
-                return Err(Error::new(
-                    ErrorCode::InvalidInput,
-                    "YouTube videos cannot be transcribed yet",
-                    "Leave out --transcribe to read the video's captions.",
-                ));
+            // Captions may make the model unused, but never a wrong one right.
+            if let Some(name) = &args.model {
+                models::resolve(name)?;
             }
             selection.check(linked_time)?;
-            nocap::retrieve(input, &config.auth, &languages, args.reuse())?
+            let options = youtube::Options {
+                inference: if args.transcribe {
+                    Inference::Forced
+                } else if args.captions_only {
+                    Inference::Forbidden
+                } else {
+                    Inference::Auto
+                },
+                model: args.model.as_deref(),
+                selection: &selection,
+                config,
+            };
+            nocap::retrieve(input, &config.auth, &languages, args.reuse(), &options)?
         }
     };
 
@@ -150,6 +153,18 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
     } else {
         section::cut(segments, window, selection.max_chars)?
     };
+    if args.model.is_some() && transcript.source != Source::LocalTranscription {
+        const UNUSED: &str = "--model was not used: the video's captions were read. \
+             Add --transcribe to transcribe the audio.";
+        progress::finish();
+        let note = if as_json {
+            json::notice(UNUSED)
+        } else {
+            format!("note: {UNUSED}\n")
+        };
+        // Losing a note is not a failure.
+        let _ = io::stderr().write_all(note.as_bytes());
+    }
     Ok(if as_json {
         json::transcript(&transcript, &section)
     } else {
@@ -170,7 +185,12 @@ fn check_local(
     selection: &Selection,
     languages: &Languages,
 ) -> Result<(), Error> {
-    let (message, hint) = if args.reuse() == Reuse::Refresh {
+    let (message, hint) = if args.captions_only {
+        (
+            "--captions-only forbids transcription, and a local file has no captions",
+            "Leave out --captions-only.",
+        )
+    } else if args.reuse() == Reuse::Refresh {
         (
             "--refresh replaces a cached transcript; local files are never cached",
             "Leave out --refresh; every run transcribes the file again.",
