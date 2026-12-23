@@ -1,7 +1,9 @@
 //! Core of nocap. Nothing here depends on argument parsing.
 
 pub mod error;
+pub mod hub;
 pub mod input;
+pub mod models;
 pub mod output;
 pub mod transcript;
 pub mod youtube;
