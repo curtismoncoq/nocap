@@ -7,6 +7,7 @@ pub mod json;
 pub mod models;
 pub mod output;
 pub mod progress;
+pub mod recommend;
 pub mod transcript;
 pub mod youtube;
 

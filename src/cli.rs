@@ -2,6 +2,7 @@
 
 use clap::error::ErrorKind;
 use clap::{Parser, Subcommand};
+use nocap::recommend::Preference;
 use nocap::{Error, ErrorCode};
 
 /// Readable, attributable transcripts of YouTube videos.
@@ -43,6 +44,20 @@ pub enum Command {
 pub enum Models {
     /// List supported models and which are installed in the Hugging Face Hub cache
     List {
+        /// Print one JSON document; failures become JSON on stderr
+        #[arg(long)]
+        json: bool,
+    },
+    /// Suggest a model for your languages, with installed alternatives
+    Recommend {
+        /// Usual spoken languages, such as `en,fr`, most important first
+        #[arg(long, value_delimiter = ',')]
+        languages: Vec<String>,
+
+        /// fast, balanced or accurate
+        #[arg(long, default_value = "fast")]
+        preference: Preference,
+
         /// Print one JSON document; failures become JSON on stderr
         #[arg(long)]
         json: bool,

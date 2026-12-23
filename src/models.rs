@@ -251,7 +251,7 @@ fn block(model: &Model, path: &Option<PathBuf>) -> String {
 }
 
 /// Decimal units, as Hugging Face shows them.
-fn size(bytes: u64) -> String {
+pub(crate) fn size(bytes: u64) -> String {
     match bytes {
         1_000_000_000.. => format!("{:.2} GB", bytes as f64 / 1e9),
         1_000_000.. => format!("{:.1} MB", bytes as f64 / 1e6),
