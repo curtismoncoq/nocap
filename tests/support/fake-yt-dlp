@@ -13,6 +13,8 @@
 # A --cookies file is recorded as calls/<n>/cookies, with its path and the
 # permissions of it and its directory, then rewritten as yt-dlp would.
 #   hang                  optional: wait for this file to disappear
+#   hold                  optional: before anything else, wait for this file to
+#                         disappear if the arguments contain its text
 PATH=/usr/bin:/bin
 dir=$NOCAP_FAKE_DIR
 
@@ -21,6 +23,7 @@ mkdir -p "$dir/calls"
 n=$(($(ls "$dir/calls" | wc -l) + 1))
 while ! mkdir "$dir/calls/$n" 2>/dev/null; do n=$((n + 1)); done
 printf '%s\0' "$@" >"$dir/calls/$n/argv"
+while [ -f "$dir/hold" ] && printf '%s ' "$@" | grep -qF -- "$(cat "$dir/hold")"; do sleep 0.01; done
 
 [ -f "$dir/stderr" ] && cat "$dir/stderr" >&2
 [ -f "$dir/attempt.$n.stderr" ] && cat "$dir/attempt.$n.stderr" >&2

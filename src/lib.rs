@@ -1,6 +1,7 @@
 //! Core of nocap. Nothing here depends on argument parsing.
 
 pub mod access;
+pub mod cache;
 pub mod cleanup;
 pub mod config;
 pub mod error;
@@ -33,6 +34,7 @@ pub fn retrieve(
     input: &str,
     credentials: &Credentials,
     languages: &youtube::Languages,
+    reuse: cache::Reuse,
 ) -> Result<transcript::Transcript, Error> {
-    youtube::retrieve(&input::parse(input)?, credentials, languages)
+    youtube::retrieve(&input::parse(input)?, credentials, languages, reuse)
 }

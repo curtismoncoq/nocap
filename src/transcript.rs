@@ -1,8 +1,10 @@
 //! The transcript model and text processing.
 
+use serde::{Deserialize, Serialize};
+
 use crate::youtube::Track;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Segment {
     /// Seconds from the start of the original video.
     pub start: f64,
@@ -11,7 +13,7 @@ pub struct Segment {
     pub text: String,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Chapter {
     pub title: String,
     /// Seconds from the start of the original video.
@@ -19,7 +21,8 @@ pub struct Chapter {
     pub end: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Source {
     ManualCaptions,
     AutomaticCaptions,
@@ -36,7 +39,7 @@ impl Source {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Transcript {
     pub video_id: String,
     pub url: String,
@@ -46,6 +49,8 @@ pub struct Transcript {
     pub published: Option<String>,
     /// Seconds.
     pub duration: Option<f64>,
+    /// Belongs to the request, so it is not cached.
+    #[serde(skip)]
     pub linked_time: Option<u64>,
     pub language: Option<String>,
     pub source: Source,

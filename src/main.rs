@@ -94,7 +94,7 @@ fn transcript(args: &cli::Args, config: &config::Config, as_json: bool) -> Resul
     let input = args.input.as_deref().unwrap_or_default();
     let selection = args.navigation.selection();
     selection.check(input::parse(input)?.linked_time)?;
-    let transcript = nocap::retrieve(input, &config.auth, &args.languages())?;
+    let transcript = nocap::retrieve(input, &config.auth, &args.languages(), args.reuse())?;
 
     let window = selection.window(&transcript.chapters, transcript.linked_time)?;
     let segments = if args.raw {

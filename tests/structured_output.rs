@@ -12,7 +12,8 @@ const DOCUMENT: &str = concat!(
     r#""url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","#,
     r#""title":"How Tides Work","channel":"Coastal Science","published":"2024-03-07","#,
     r#""duration":213.0,"linked_time":null,"language":"en","source":"manual_captions","#,
-    r#""model":null,"chapters":[],"segments":["#,
+    r#""model":null,"caption_track":{"id":"en","type":"manual"},"audio_track":null,"#,
+    r#""chapters":[],"segments":["#,
     r#"{"start":0.0,"end":2.5,"text":"The moon pulls on the ocean,"},"#,
     r#"{"start":2.5,"end":5.5,"text":"and the sun helps a little."},"#,
     r#"{"start":6.0,"end":8.0,"text":"That is why tides rise twice a day."}],"#,
@@ -130,7 +131,7 @@ fn quiet_suppresses_progress_but_not_errors() {
 
     sandbox.fake("captions.en.json3", r#"{"events": []}"#);
     sandbox.fake("auto.en-orig.json3", r#"{"events": []}"#);
-    let run = sandbox.run(&["--quiet", URL]);
+    let run = sandbox.run(&["--quiet", "--no-cache", URL]);
 
     assert_eq!(run.code, 3);
     assert_eq!(run.stdout, "");

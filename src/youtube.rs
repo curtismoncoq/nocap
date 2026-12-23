@@ -1,6 +1,7 @@
 //! Metadata and captions through yt-dlp.
 
 mod info;
+mod reuse;
 mod select;
 
 use std::collections::BTreeMap;
@@ -16,6 +17,7 @@ use serde::de::IgnoredAny;
 use url::Url;
 
 use crate::access::{Credentials, Session};
+use crate::cache::{self, Reuse};
 use crate::cleanup::{self, Cue};
 use crate::failure::{self, extraction_failed};
 use crate::input::Video;
@@ -47,7 +49,7 @@ const ISOLATION: &[&str] = &[
     "--print-traffic",
 ];
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct Metadata {
     title: Option<String>,
     channel: Option<String>,
@@ -67,22 +69,46 @@ struct Format {
     url: Option<String>,
 }
 
+/// The complete transcript, from the cache where `reuse` allows.
 pub fn retrieve(
     video: &Video,
     credentials: &Credentials,
     languages: &Languages,
+    reuse: Reuse,
 ) -> Result<Transcript, Error> {
-    let session = Session::open(credentials)?;
-    fetch(video, &session, languages).map_err(|error| {
-        if error.code == ErrorCode::NoCaptions && session.captions_withheld.get() {
-            captions_withheld()
-        } else {
-            error
-        }
-    })
+    // Authenticated results can be private: they leave no trace, not even a
+    // lock naming the video, and see none.
+    let cache = (reuse != Reuse::Bypass && !credentials.is_authenticated())
+        .then(|| cache::Video::open(&video.id))
+        .flatten();
+    let extract = || {
+        let session = Session::open(credentials)?;
+        fetch(video, &session, languages, cache.as_ref()).map_err(|error| {
+            if error.code == ErrorCode::NoCaptions && session.captions_withheld.get() {
+                captions_withheld()
+            } else {
+                error
+            }
+        })
+    };
+    match &cache {
+        Some(cache) => cache.share(
+            &[languages.captions.as_deref(), languages.audio.as_deref()],
+            reuse == Reuse::Refresh,
+            || reuse::cached(cache, video, languages),
+            extract,
+        ),
+        None => extract().map(|(transcript, _)| transcript),
+    }
 }
 
-fn fetch(video: &Video, session: &Session, languages: &Languages) -> Result<Transcript, Error> {
+/// Also says whether the result was saved in `cache`.
+fn fetch(
+    video: &Video,
+    session: &Session,
+    languages: &Languages,
+    cache: Option<&cache::Video>,
+) -> Result<(Transcript, bool), Error> {
     let url = video.canonical_url();
     let workdir = tempfile::tempdir().map_err(io_error)?;
 
@@ -101,12 +127,14 @@ fn fetch(video: &Video, session: &Session, languages: &Languages) -> Result<Tran
         session.captions_withheld.get(),
     )?;
 
+    let offer = reuse::Offer::new(&metadata, &audio_tracks, session.captions_withheld.get());
     let info = workdir.path().join("info.json");
     fs::write(&info, json.to_string()).map_err(io_error)?;
     progress::step("Fetching captions");
     let captions = captions(plan, &info, workdir.path(), session)?;
 
-    Ok(Transcript {
+    let kind = captions.track.kind;
+    let transcript = Transcript {
         video_id: video.id.clone(),
         url,
         title: metadata.title,
@@ -121,11 +149,25 @@ fn fetch(video: &Video, session: &Session, languages: &Languages) -> Result<Tran
         chapters: info::chapters(metadata.chapters),
         segments: captions.segments,
         raw_segments: captions.raw_segments,
-    })
+    };
+    // A stream that just ended may not have all its captions yet.
+    let saved = cache
+        .filter(|_| metadata.live_status.as_deref() != Some("post_live"))
+        .is_some_and(|cache| {
+            for (kind, key) in &captions.without_text {
+                cache.save_transcript(*kind, key, None);
+            }
+            cache.save_transcript(kind, &captions.key, Some(&transcript)) && offer.save(cache)
+        });
+    Ok((transcript, saved))
 }
 
 struct Captions {
     track: Track,
+    /// yt-dlp's name for the track.
+    key: String,
+    /// The tracks passed over for having no text.
+    without_text: Vec<(TrackKind, String)>,
     language: String,
     source: Source,
     segments: Vec<Segment>,
@@ -140,6 +182,7 @@ fn captions(
     dir: &Path,
     session: &Session,
 ) -> Result<Captions, Error> {
+    let mut without_text = Vec::new();
     for candidate in plan.candidates {
         let manual = candidate.track.kind == TrackKind::Manual;
         // A human track that was left out is not an absent one.
@@ -155,6 +198,8 @@ fn captions(
         let segments = cleanup::normalize(&cues, !manual);
         if !segments.is_empty() {
             return Ok(Captions {
+                key: candidate.key,
+                without_text,
                 track: candidate.track,
                 language: candidate.language,
                 source,
@@ -162,6 +207,7 @@ fn captions(
                 raw_segments: cues.into_iter().map(|cue| cue.segment).collect(),
             });
         }
+        without_text.push((candidate.track.kind, candidate.key));
     }
     Err(plan.exhausted)
 }

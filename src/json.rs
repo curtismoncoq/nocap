@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::Error;
 use crate::section::Section;
 use crate::transcript::{Chapter, Transcript};
-use crate::youtube::{Info, Track};
+use crate::youtube::{Info, Track, TrackKind};
 
 #[derive(Serialize)]
 struct Document<'a> {
@@ -21,10 +21,27 @@ struct Document<'a> {
     language: Option<&'a str>,
     source: &'a str,
     model: Option<&'a str>,
+    caption_track: Option<TrackName<'a>>,
+    audio_track: Option<TrackName<'a>>,
     chapters: &'a [Chapter],
     segments: Vec<Segment<'a>>,
     truncated: bool,
     continuation_time: Option<f64>,
+}
+
+/// A track as `--info` identifies it.
+#[derive(Serialize)]
+struct TrackName<'a> {
+    id: Option<&'a str>,
+    #[serde(rename = "type")]
+    kind: TrackKind,
+}
+
+fn track_name(track: &Track) -> TrackName<'_> {
+    TrackName {
+        id: track.id.as_deref(),
+        kind: track.kind,
+    }
 }
 
 /// The `info` and `chapters` kinds: common metadata and no segments.
@@ -85,6 +102,8 @@ pub fn transcript(transcript: &Transcript, section: &Section) -> String {
         source: transcript.source.as_str(),
         // Captions involve no model.
         model: None,
+        caption_track: transcript.caption_track.as_ref().map(track_name),
+        audio_track: transcript.audio_track.as_ref().map(track_name),
         chapters: &transcript.chapters,
         segments: section
             .segments
