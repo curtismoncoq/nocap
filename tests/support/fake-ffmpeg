@@ -1,0 +1,26 @@
+#!/bin/sh
+# Substitute ffmpeg: the "decoded audio" is the input file's bytes, 64000 to the
+# second, cut as -ss and -t say.
+# Records its arguments, NUL-separated, in $NOCAP_FAKE_DIR/ffmpeg.argv.
+PATH=/usr/bin:/bin
+[ "$1" = -version ] && exit 0
+printf '%s\0' "$@" >"$NOCAP_FAKE_DIR/ffmpeg.argv"
+previous= input= from=0 length=
+for arg in "$@"; do
+    case $previous in
+        -i) input=${arg#file:} ;;
+        -ss) from=$arg ;;
+        -t) length=$arg ;;
+    esac
+    previous=$arg
+done
+# Never produce anything, after saying which process this is.
+if [ -f "$NOCAP_FAKE_DIR/ffmpeg.hang" ]; then
+    echo $$ >"$NOCAP_FAKE_DIR/ffmpeg.pid"
+    exec sleep 60
+fi
+skip=$(awk "BEGIN { printf \"%d\", $from * 64000 }")
+if [ -z "$length" ]; then
+    exec tail -c +$((skip + 1)) "$input"
+fi
+tail -c +$((skip + 1)) "$input" | head -c "$(awk "BEGIN { printf \"%d\", $length * 64000 }")"

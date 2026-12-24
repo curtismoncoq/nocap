@@ -1,0 +1,65 @@
+#!/bin/sh
+# Substitute yt-dlp. Replays the fixtures in $NOCAP_FAKE_DIR and records each argv.
+#
+#   calls/<n>/argv        NUL-separated arguments of the nth invocation
+#   info.json             printed for a metadata request
+#   captions.<lang>.json3 copied into --paths for a subtitle request
+#   auto.<lang>.json3     the same for an automatic caption request
+#   media.<format id>     copied into --paths for an audio request
+#   stderr, exit          optional: fail with this message and status
+#   attempt.<n>.stderr, attempt.<n>.exit
+#                         the same, for the nth invocation only
+#   attempt.<n>.stdout    printed before the nth invocation's response
+#
+# A --cookies file is recorded as calls/<n>/cookies, with its path and the
+# permissions of it and its directory, then rewritten as yt-dlp would.
+#   hang, hang.<n>          optional: wait for this file to disappear
+#   hold                  optional: before anything else, wait for this file to
+#                         disappear if the arguments contain its text
+PATH=/usr/bin:/bin
+dir=$NOCAP_FAKE_DIR
+
+mkdir -p "$dir/calls"
+# Start from the number of earlier calls; mkdir settles races between calls.
+n=$(($(ls "$dir/calls" | wc -l) + 1))
+while ! mkdir "$dir/calls/$n" 2>/dev/null; do n=$((n + 1)); done
+printf '%s\0' "$@" >"$dir/calls/$n/argv"
+while [ -f "$dir/hold" ] && printf '%s ' "$@" | grep -qF -- "$(cat "$dir/hold")"; do sleep 0.01; done
+
+[ -f "$dir/stderr" ] && cat "$dir/stderr" >&2
+[ -f "$dir/attempt.$n.stderr" ] && cat "$dir/attempt.$n.stderr" >&2
+[ -f "$dir/attempt.$n.stdout" ] && cat "$dir/attempt.$n.stdout"
+[ -f "$dir/exit" ] && exit "$(cat "$dir/exit")"
+[ -f "$dir/attempt.$n.exit" ] && exit "$(cat "$dir/attempt.$n.exit")"
+
+paths= lang= load= cookies= format= previous= name=captions
+for arg in "$@"; do
+    case $previous in
+        --paths) paths=$arg ;;
+        --sub-langs) lang=$arg ;;
+        --load-info-json) load=$arg ;;
+        --cookies) cookies=$arg ;;
+        --format) format=$arg ;;
+    esac
+    [ "$arg" = --write-auto-subs ] && name=auto
+    previous=$arg
+done
+
+if [ -n "$cookies" ]; then
+    cp "$cookies" "$dir/calls/$n/cookies"
+    printf '%s' "$cookies" >"$dir/calls/$n/cookie-path"
+    ls -ld "$cookies" "${cookies%/*}" | cut -c1-10 >"$dir/calls/$n/cookie-modes"
+    echo '# rewritten' >>"$cookies"
+fi
+while [ -e "$dir/hang" ] || [ -e "$dir/hang.$n" ]; do sleep 0.01; done
+
+if [ -z "$load" ]; then
+    exec cat "$dir/info.json"
+fi
+if [ -n "$format" ]; then
+    [ ! -f "$dir/media.$format" ] || cp "$dir/media.$format" "$paths/audio.media"
+    exit 0
+fi
+if [ -f "$dir/$name.$lang.json3" ]; then
+    cp "$dir/$name.$lang.json3" "$paths/$name.$lang.json3"
+fi

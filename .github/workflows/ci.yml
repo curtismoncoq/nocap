@@ -1,0 +1,59 @@
+name: CI
+
+# Offline: tests use substitutes for yt-dlp, ffmpeg and inference, and download no
+# models. macOS builds transcribe.cpp with the runner's CMake.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --check
+
+  clippy:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux x86_64 and macOS ARM64.
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      # transcribe.cpp is compiled from C++ and would otherwise dominate the run.
+      - uses: actions/cache@v6
+        if: runner.os == 'macOS'
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # The only build with neither an engine nor its substitute for tests.
+      - if: runner.os == 'Linux'
+        run: cargo clippy --locked --release -- -D warnings
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      # transcribe.cpp is compiled from C++ and would otherwise dominate the run.
+      - uses: actions/cache@v6
+        if: runner.os == 'macOS'
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo test --locked

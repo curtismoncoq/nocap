@@ -1,0 +1,4 @@
+# Pinned so that new lints arrive on purpose, not with a CI image update.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy", "rustfmt"]

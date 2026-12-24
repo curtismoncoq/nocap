@@ -1,0 +1,15 @@
+## Rust crates
+
+The crates of both released platforms; some are used on only one.
+{{#each licenses}}
+
+### {{{name}}}
+
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}}
+{{/each}}
+
+```text
+{{{text}}}
+```
+{{/each}}

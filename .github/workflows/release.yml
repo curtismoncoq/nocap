@@ -1,0 +1,119 @@
+name: Release
+
+# A `v*` tag builds, checks and publishes a release. A pull request that changes
+# what is released runs the same builds and checks, and publishes nothing.
+# Offline apart from fetching tools and dependencies: no YouTube, no models.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - about.toml
+      - Cargo.lock
+      - Cargo.toml
+      - LICENSE
+      - packaging/**
+      - rust-toolchain.toml
+      - scripts/**
+      - THIRD-PARTY-NOTICES.md
+
+permissions:
+  contents: read
+
+# macOS minutes are expensive: a newer push replaces the run for the older one.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Cheap checks first, so that the builds do not start if these fail.
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag is the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || {
+            echo "tag $GITHUB_REF_NAME, but Cargo.toml says $version" >&2
+            exit 1
+          }
+      - name: Check that the third-party notices are up to date
+        env:
+          CARGO_ABOUT: cargo-about-0.9.3-x86_64-unknown-linux-musl
+          SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+        run: |
+          curl -fsSLO "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$CARGO_ABOUT.tar.gz"
+          echo "$SHA256  $CARGO_ABOUT.tar.gz" | sha256sum -c
+          tar -xzf "$CARGO_ABOUT.tar.gz" -C "$RUNNER_TEMP"
+          CARGO_ABOUT="$RUNNER_TEMP/$CARGO_ABOUT/cargo-about" scripts/notices.sh --check
+      - run: shellcheck scripts/*.sh
+
+  build:
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+      - run: rustup target add ${{ matrix.target }}
+      - run: scripts/package.sh ${{ matrix.target }}
+      - if: runner.os == 'Linux'
+        name: Check that the binary is statically linked
+        run: |
+          description=$(file "dist/nocap-${{ matrix.target }}/nocap")
+          echo "$description"
+          [[ $description =~ statically\ linked|static-pie\ linked ]]
+      - name: Check a clean install of the archive
+        run: |
+          tar -xzf "dist/nocap-${{ matrix.target }}.tar.gz" -C "$RUNNER_TEMP"
+          scripts/check-install.sh "$RUNNER_TEMP/nocap-${{ matrix.target }}/nocap"
+      - name: Check the install script
+        run: scripts/test-install.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+
+  formula:
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
+      - run: scripts/check-formula.sh
+
+  publish:
+    needs: [build, formula]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

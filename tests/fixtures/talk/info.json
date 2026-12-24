@@ -1,0 +1,18 @@
+{
+  "id": "dQw4w9WgXcQ",
+  "title": "How Tides Work",
+  "channel": "Coastal Science",
+  "uploader": "Coastal Science",
+  "upload_date": "20240307",
+  "duration": 213,
+  "language": "en",
+  "live_status": "not_live",
+  "webpage_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "subtitles": {
+    "de": [{"ext": "json3", "url": "https://example.invalid/de", "name": "German"}],
+    "en": [{"ext": "json3", "url": "https://example.invalid/en", "name": "English"}]
+  },
+  "automatic_captions": {
+    "en-orig": [{"ext": "json3", "url": "https://example.invalid/a.en", "name": "English (Original)"}]
+  }
+}
