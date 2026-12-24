@@ -364,6 +364,11 @@ fn download(
     parse_json3(&captions)
 }
 
+/// Whether a tag says which language it is, unlike `und` for undetermined.
+fn names_language(code: &str) -> bool {
+    !["und", "mul", "mis", "zxx"].contains(&primary(code).as_str())
+}
+
 /// yt-dlp's JSON and parsed metadata of a video that is not streaming.
 fn fetch_metadata(session: &Session, url: &str) -> Result<(serde_json::Value, Metadata), Error> {
     progress::step("Fetching metadata");
@@ -379,7 +384,8 @@ fn fetch_metadata(session: &Session, url: &str) -> Result<(serde_json::Value, Me
         metadata.language = info::offered_audio(&json)?
             .into_iter()
             .find(|track| track.kind == TrackKind::Original)
-            .and_then(|track| track.language);
+            .and_then(|track| track.language)
+            .filter(|code| names_language(code));
     }
     // With it, yt-dlp answers a failed download by extracting all over again.
     if let Some(fields) = json.as_object_mut() {

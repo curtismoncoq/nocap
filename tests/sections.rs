@@ -302,6 +302,32 @@ fn a_limit_does_not_drop_text_running_into_the_window_unsaid() {
 }
 
 #[test]
+fn captions_already_overlapping_at_the_start_are_all_paged_through() {
+    let sandbox = video(
+        &[
+            (0, 10_000, "alpha"),
+            (2_000, 8_000, "bravo"),
+            (10_000, 5_000, "delta"),
+        ],
+        &[],
+    );
+
+    let mut shown = Vec::new();
+    let mut start = json!(5);
+    while !start.is_null() {
+        let page = document(
+            &sandbox,
+            &["--start", &start.to_string(), "--max-chars", "5"],
+        );
+        shown.extend(segments(&page).into_iter().map(|(_, _, text)| text));
+        assert!(shown.len() < 10, "no progress: {shown:?}");
+        start = page["continuation_time"].clone();
+    }
+
+    assert_eq!(shown, ["alpha", "bravo", "delta"]);
+}
+
+#[test]
 fn a_limit_that_fits_everything_is_not_truncation() {
     let sandbox = talk();
 

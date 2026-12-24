@@ -128,7 +128,8 @@ struct Unit<'a> {
 /// A page ends between segments, and the next one starts where the first
 /// omitted segment does. Earlier segments still running then are repeated if
 /// they fit beside it; a window that starts anywhere else is a new request, of
-/// which nothing is left out. A segment longer than the limit is split, and its
+/// which nothing is left out: if several segments run into it and don't fit,
+/// the next page starts before it. A segment longer than the limit is split, and its
 /// continuation time lies proportionally far into it: a position, not a
 /// claim about when a word was said.
 pub fn cut(

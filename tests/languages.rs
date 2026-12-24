@@ -227,6 +227,24 @@ fn a_track_marked_as_the_original_audio_settles_the_language() {
 }
 
 #[test]
+fn an_original_audio_track_that_names_no_language_does_not_hide_captions() {
+    let sandbox = altered(|info| {
+        info.as_object_mut().unwrap().remove("language");
+        for format in info["formats"].as_array_mut().unwrap() {
+            if format["language"] == "en-US" {
+                format["language"] = json!("und");
+            }
+        }
+        info["subtitles"] = json!({"en": info["subtitles"]["en"]});
+    });
+
+    assert_eq!(
+        read(&sandbox, &[]),
+        expected("en", "manual_captions", "captions.en")
+    );
+}
+
+#[test]
 fn every_human_variant_of_the_original_language_comes_before_automatic_captions() {
     let sandbox = altered(|info| {
         info["subtitles"]["en-US"] = json!([{"ext": "json3", "url": "https://example.invalid/t"}]);

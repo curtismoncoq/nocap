@@ -20,7 +20,7 @@ A path that exists is read as a local file, even if it looks like an ID.
 | `--chapter N` | Print one chapter, numbered from 1. |
 | `--start T`, `--end T` | A part of the recording. Times are seconds, `MM:SS` or `HH:MM:SS`. |
 | `--from-url-time` | Start at the time in the link. Without it the whole video is printed. |
-| `--max-chars N` | At most N characters of transcript text, with where to continue. At least one character is always printed. |
+| `--max-chars N` | At most N characters of transcript text, with where to continue. A visible character such as an emoji is never split, even if it counts as more than N. |
 | `--lang CODE` | Read captions in this language, or say what is spoken. nocap never translates. |
 | `--audio-lang CODE` | Use this audio track. |
 | `--captions-only` | Never download audio or transcribe. |
@@ -41,7 +41,8 @@ A path that exists is read as a local file, even if it looks like an ID.
 A page cut short by `--max-chars` says where to continue: run again with that
 `--start`, and the `--end` it gives, in place of any earlier `--start`,
 `--chapter` or `--from-url-time`. Keep the other options. In JSON the start is
-`continuation_time`; the end of a chapter is in `chapters`.
+`continuation_time`; the end of a chapter is in `chapters`. Where captions
+overlap, it can lie before the `--start` you gave, so that no text is lost.
 
 ## Commands
 

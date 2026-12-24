@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::thread;
 
 use super::{
-    Findings, Metadata, about, automatic_tracks, fetch_metadata, info, io_error, original_language,
-    primary, spoken,
+    Findings, Metadata, about, automatic_tracks, fetch_metadata, info, io_error, names_language,
+    original_language, primary, spoken,
 };
 use super::{Languages, Track, TrackKind, extraction_failed, write_info, yt_dlp_after};
 use crate::access::Session;
@@ -107,8 +107,7 @@ pub(super) fn speech_language(metadata: &Metadata, audio: Option<&Track>) -> Opt
         }),
         Some(_) => own,
     };
-    // These tags name no language.
-    language.filter(|code| !["und", "mul", "mis", "zxx"].contains(&primary(code).as_str()))
+    language.filter(|code| names_language(code))
 }
 
 /// Unless the selected audio is known to be in another language.
