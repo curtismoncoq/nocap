@@ -31,8 +31,12 @@ class Nocap < Formula
 
   def caveats
     <<~EOS
-      To teach a coding agent to use nocap, copy its skill, for Claude Code:
+      To teach a coding agent to use nocap, copy its skill. For Claude Code:
+        mkdir -p ~/.claude/skills
         cp -R #{opt_pkgshare}/skills/nocap ~/.claude/skills/
+      For Codex and Antigravity:
+        mkdir -p ~/.agents/skills
+        cp -R #{opt_pkgshare}/skills/nocap ~/.agents/skills/
     EOS
   end
 

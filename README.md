@@ -17,8 +17,6 @@
 
 </div>
 
-<img src="https://raw.githubusercontent.com/curtismoncoq/nocap/main/docs/images/cli.png" alt="nocap printing the start of one chapter of a video, with paragraph times and how to continue">
-
 ## Introduction
 
 nocap prints the transcript of a YouTube video, or of an audio or video file on
@@ -108,14 +106,29 @@ nocap --json "https://youtu.be/dQw4w9WgXcQ"
 ```
 
 The [agent skill](https://github.com/curtismoncoq/nocap/blob/main/skills/nocap/SKILL.md)
-teaches a coding agent to use it. For Claude Code, from a checkout:
+teaches a coding agent to use it. With Node.js installed, this asks which agents
+you use and installs it for them:
 
 ```sh
-mkdir -p ~/.claude/skills
-cp -R skills/nocap ~/.claude/skills/
+npx skills add curtismoncoq/nocap -g
 ```
 
-Other agents that read `SKILL.md` folders take the same folder.
+Or copy its folder yourself to where your agent looks for skills:
+
+| Agent | Skills folder |
+| --- | --- |
+| Claude Code | `~/.claude/skills` |
+| Codex, Antigravity | `~/.agents/skills` |
+
+Homebrew installs the skill along with nocap. For Codex, for example:
+
+```sh
+mkdir -p ~/.agents/skills
+cp -R "$(brew --prefix)/share/nocap/skills/nocap" ~/.agents/skills/
+```
+
+Without Homebrew, copy [`skills/nocap`](https://github.com/curtismoncoq/nocap/tree/main/skills/nocap)
+from this repository.
 
 ### The original language, not a translation
 
