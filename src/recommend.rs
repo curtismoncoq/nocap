@@ -102,8 +102,9 @@ impl<'a> Recommendation<'a> {
 /// the spoken language puts it at the front. A caller that needs some
 /// capability passes only the models that have it.
 ///
-/// One model covering every language is preferred. If there is none, each
-/// language is kept in turn as long as some measured model still covers it.
+/// One model supporting every language is preferred. If there is none, each
+/// language is kept in turn as long as some model still supports it. What is
+/// left is then ranked on the languages it has measurements for.
 pub fn recommend<'a>(
     models: &'a [Model],
     languages: &[String],
@@ -124,6 +125,11 @@ pub fn recommend<'a>(
         .iter()
         .filter(|model| model.speed.accelerated.is_some())
         .collect();
+    for language in &requested {
+        if candidates.iter().any(|m| m.languages.contains(language)) {
+            candidates.retain(|model| model.languages.contains(language));
+        }
+    }
     let (mut covered, mut uncovered) = (Vec::new(), Vec::new());
     for language in &requested {
         let still: Vec<&Model> = candidates
@@ -145,12 +151,7 @@ pub fn recommend<'a>(
     let unranked = models
         .iter()
         .filter(|model| requested.iter().all(|l| model.languages.contains(l)))
-        .filter(|model| {
-            model.speed.accelerated.is_none()
-                || !requested
-                    .iter()
-                    .all(|l| model.error_percent.contains_key(l))
-        })
+        .filter(|model| candidates.iter().all(|ranked| ranked.id != model.id))
         .collect();
 
     let mut ranked = rank(candidates, &covered, preference).into_iter();
@@ -334,7 +335,13 @@ pub(crate) fn readable(recommendation: &Recommendation) -> String {
     if !recommendation.uncovered.is_empty() {
         let uncovered = recommendation.uncovered.join(", ");
         // Either nothing measures them, or no single model has them all.
-        let why = if recommendation.best.is_some() {
+        let why = if recommendation.best.as_ref().is_some_and(|best| {
+            let supported = &best.model.languages;
+            !recommendation
+                .uncovered
+                .iter()
+                .all(|l| supported.contains(l))
+        }) {
             "Not covered together with the earlier languages"
         } else {
             "No published measurements cover"

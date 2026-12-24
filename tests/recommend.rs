@@ -362,6 +362,32 @@ fn covering_all_usual_languages_beats_a_better_narrow_model() {
 }
 
 #[test]
+fn a_language_supported_without_a_measurement_still_has_to_be_supported() {
+    let sandbox = Sandbox::new();
+    catalog(
+        &sandbox,
+        &[
+            fake(NANO, &[("en", 4.0)], 30.0, &["en"]),
+            fake(TURBO, &[("en", 5.0)], 10.0, &["en", "haw"]),
+        ],
+    );
+
+    let document = recommend(&sandbox, "en,haw", "fast");
+
+    assert_eq!(document["best"]["id"], TURBO);
+    assert_eq!(document["uncovered"], json!(["haw"]));
+    assert_eq!(document["unranked"], json!([]));
+    let readable = run(&sandbox, &["--languages", "en,haw"]);
+    assert!(
+        readable
+            .stdout
+            .contains("No published measurements cover: haw\n"),
+        "{}",
+        readable.stdout
+    );
+}
+
+#[test]
 fn when_no_model_covers_every_language_the_earlier_ones_win() {
     let sandbox = Sandbox::new();
     catalog(

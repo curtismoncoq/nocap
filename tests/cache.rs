@@ -810,6 +810,16 @@ fn the_cache_is_listed_and_cleared() {
 }
 
 #[test]
+fn a_failed_request_is_not_listed_as_cached() {
+    let sandbox = video();
+    sandbox.fail_attempt(1, "ERROR: x: Private video\n");
+    assert_eq!(run(&sandbox, &[]).code, 3);
+
+    assert_eq!(listing(&sandbox)["transcripts"], json!([]));
+    assert_eq!(manage(&sandbox, &["list"]), "No cached transcripts.\n");
+}
+
+#[test]
 fn only_what_the_transcript_cache_created_is_deleted() {
     let sandbox = video();
     read(&sandbox, &[]);

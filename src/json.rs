@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::Error;
 use crate::section::Section;
-use crate::transcript::{Chapter, Transcript};
+use crate::transcript::{Chapter, Segment, Transcript};
 use crate::youtube::{Info, Track, TrackKind};
 
 #[derive(Serialize)]
@@ -24,7 +24,7 @@ struct Document<'a> {
     caption_track: Option<TrackName<'a>>,
     audio_track: Option<TrackName<'a>>,
     chapters: &'a [Chapter],
-    segments: Vec<Segment<'a>>,
+    segments: &'a [Segment],
     truncated: bool,
     continuation_time: Option<f64>,
 }
@@ -67,13 +67,6 @@ struct Inspection<'a> {
 }
 
 #[derive(Serialize)]
-struct Segment<'a> {
-    start: f64,
-    end: f64,
-    text: &'a str,
-}
-
-#[derive(Serialize)]
 struct Failure<'a> {
     error: Details<'a>,
 }
@@ -104,15 +97,7 @@ pub fn transcript(transcript: &Transcript, section: &Section) -> String {
         caption_track: transcript.caption_track.as_ref().map(track_name),
         audio_track: transcript.audio_track.as_ref().map(track_name),
         chapters: &transcript.chapters,
-        segments: section
-            .segments
-            .iter()
-            .map(|segment| Segment {
-                start: segment.start,
-                end: segment.end,
-                text: &segment.text,
-            })
-            .collect(),
+        segments: &section.segments,
         truncated: section.truncated,
         continuation_time: section.continuation_time,
     })

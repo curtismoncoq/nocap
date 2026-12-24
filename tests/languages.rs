@@ -193,6 +193,8 @@ fn lang_settles_an_unknown_original_language() {
                 .unwrap();
         info["language"] = Value::Null;
         info["subtitles"] = json!({});
+        // One of these is marked as the original.
+        info["formats"] = json!([]);
         sandbox.fake("info.json", &info.to_string());
         sandbox
     };
@@ -207,6 +209,33 @@ fn lang_settles_an_unknown_original_language() {
     assert_eq!(
         read(&two_languages(), &["--lang", "fr"]),
         expected("fr", "automatic_captions", "auto.fr-orig")
+    );
+}
+
+#[test]
+fn a_track_marked_as_the_original_audio_settles_the_language() {
+    let sandbox = altered(|info| {
+        let info = info.as_object_mut().unwrap();
+        info.remove("language");
+        info.remove("automatic_captions");
+    });
+
+    assert_eq!(
+        read(&sandbox, &[]),
+        expected("en", "manual_captions", "captions.en")
+    );
+}
+
+#[test]
+fn every_human_variant_of_the_original_language_comes_before_automatic_captions() {
+    let sandbox = altered(|info| {
+        info["subtitles"]["en-US"] = json!([{"ext": "json3", "url": "https://example.invalid/t"}]);
+    });
+    sandbox.fake("captions.en-US.json3", &track(None));
+
+    assert_eq!(
+        read(&sandbox, &[]),
+        expected("en", "manual_captions", "captions.en")
     );
 }
 

@@ -2,7 +2,7 @@
 
 use super::info::{self, Track, TrackKind};
 use super::{
-    Metadata, automatic_track, automatic_tracks, captions_withheld, human_track, is_track_code,
+    Metadata, automatic_track, automatic_tracks, captions_withheld, human_tracks, is_track_code,
     no_captions, original_language, primary, spoken,
 };
 use crate::{Error, ErrorCode};
@@ -128,12 +128,10 @@ pub(super) fn captions(
 /// Human captions in the original language, then recognised speech.
 fn original(metadata: &Metadata, recognised: &[&str]) -> Result<Plan, Error> {
     let original = original_language(metadata, recognised)?;
-    let mut candidates = Vec::new();
-    match human_track(metadata, original) {
-        Ok(code) => candidates.push(candidate(TrackKind::Manual, code)),
-        Err(error) if error.code == ErrorCode::NoCaptions => {}
-        Err(error) => return Err(error),
-    }
+    let mut candidates: Vec<Candidate> = human_tracks(metadata, original)?
+        .into_iter()
+        .map(|code| candidate(TrackKind::Manual, code.to_owned()))
+        .collect();
     if let Some(key) = original.and_then(|original| automatic_track(recognised, original)) {
         candidates.push(candidate(TrackKind::Automatic, key.to_owned()));
     }

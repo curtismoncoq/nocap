@@ -119,6 +119,24 @@ fn a_track_without_text_leaves_the_transcription_to_answer() {
 }
 
 #[test]
+fn a_refresh_that_finds_no_text_and_cannot_transcribe_keeps_the_captions() {
+    let sandbox = sandbox(&video_with(json!({ "subtitles": { "en": [] } })));
+    sandbox.fake(
+        "captions.en.json3",
+        r#"{"events": [{"tStartMs": 0, "dDurationMs": 1000, "segs": [{"utf8": "Written."}]}]}"#,
+    );
+    ask(&sandbox, &[URL]);
+    sandbox.fake("captions.en.json3", r#"{"events": []}"#);
+    fs::remove_file(sandbox.path("bin/ffmpeg")).unwrap();
+
+    assert_eq!(run(&sandbox, &["--quiet", "--refresh", URL]).code, 5);
+
+    let calls = sandbox.calls().len();
+    assert_eq!(ask(&sandbox, &[URL]), ("Written.".to_owned(), false));
+    assert_eq!(sandbox.calls().len(), calls);
+}
+
+#[test]
 fn another_pinned_model_is_never_answered() {
     let sandbox = sandbox(&video());
     say(&sandbox, "Nano.");

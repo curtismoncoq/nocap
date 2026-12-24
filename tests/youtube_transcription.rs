@@ -624,6 +624,33 @@ fn a_refused_audio_link_is_replaced_by_a_new_one() {
 }
 
 #[test]
+fn new_links_and_repeated_downloads_share_two_retries() {
+    let sandbox = sandbox(&video());
+    let failure = |cause| format!("ERROR: unable to download video data: HTTP Error {cause}\n");
+    sandbox.fail_attempt(2, &failure("503: Service Unavailable"));
+    sandbox.fail_attempt(3, &failure("503: Service Unavailable"));
+    sandbox.fail_attempt(4, &failure("403: Forbidden"));
+
+    assert_failed(&sandbox, &[], 4, "EXTRACTION_FAILED");
+
+    assert_eq!(sandbox.calls().len(), 4);
+}
+
+#[test]
+fn audio_tools_that_do_not_run_stop_the_request_before_any_download() {
+    for tool in ["ffmpeg", "ffprobe"] {
+        let sandbox = sandbox(&video());
+        fs::remove_file(sandbox.path(&format!("bin/{tool}"))).unwrap();
+        symlink("/usr/bin/false", sandbox.path(&format!("bin/{tool}"))).unwrap();
+
+        let error = assert_failed(&sandbox, &[], 5, "MISSING_DEPENDENCY");
+
+        assert!(error.contains(&format!("{tool} does not run")), "{error}");
+        assert_eq!(downloads(&sandbox), Vec::<String>::new());
+    }
+}
+
+#[test]
 fn a_start_past_the_end_of_audio_of_unknown_length_is_an_invalid_input() {
     let sandbox = sandbox(&with(json!({ "duration": null })));
 
@@ -846,9 +873,11 @@ fn a_captions_only_run_does_not_pass_its_failure_to_one_that_may_transcribe() {
 /// The rest of what can go wrong before or while captions are chosen.
 #[test]
 fn never_falls_back_when_the_request_itself_cannot_be_met() {
-    let ambiguous_speech = with(json!({ "language": null, "automatic_captions": {
+    let ambiguous_speech = with(
+        json!({ "language": null, "formats": [], "automatic_captions": {
         "en-orig": [{ "ext": "json3" }], "de-orig": [{ "ext": "json3" }],
-    } }));
+    } }),
+    );
     for (video, flags, status, code) in [
         (
             video(),

@@ -11,11 +11,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use super::{Languages, Track, TrackKind, extraction_failed, write_info, yt_dlp};
 use super::{
-    Metadata, about, automatic_tracks, fetch_metadata, info, io_error, original_language, primary,
-    spoken,
+    Findings, Metadata, about, automatic_tracks, fetch_metadata, info, io_error, original_language,
+    primary, spoken,
 };
+use super::{Languages, Track, TrackKind, extraction_failed, write_info, yt_dlp_after};
 use crate::access::Session;
 use crate::config::Config;
 use crate::input::Video;
@@ -55,8 +55,8 @@ pub(super) struct Pending {
     pub metadata: Metadata,
     /// The selected track, if the video says which one that is.
     pub audio: Option<Track>,
-    /// Whether the transcription is to be cached.
-    pub cache: bool,
+    /// To be cached along with the transcription, unless neither may be.
+    pub findings: Option<Findings>,
 }
 
 /// The part of the video a request asks for, as far as that is known before
@@ -134,7 +134,7 @@ pub(super) fn transcribe(
         json,
         metadata,
         audio,
-        cache: keep,
+        findings,
     } = pending;
     if options.inference == Inference::Forced
         && let Some(requested) = languages.captions.as_deref()
@@ -223,9 +223,11 @@ pub(super) fn transcribe(
         segments: heard.segments,
         ..transcript
     };
-    let saved = cache.filter(|_| keep).is_some_and(|cache| {
+    let saved = cache.zip(findings).is_some_and(|(cache, findings)| {
         let hint = chosen.hint.as_deref();
+        // Without the findings, nothing shows that it may answer.
         transcriptions::save(cache, &chosen.model, hint, window, None, &transcript)
+            && findings.save(cache)
     });
     Ok((transcript, saved))
 }
@@ -239,6 +241,7 @@ fn download(
     track: &Track,
     mut format: String,
 ) -> Result<PathBuf, Error> {
+    let mut retries = 0;
     for attempt in 0.. {
         // A directory each, so that none continues another's partial file.
         let dir = dir.join(format!("audio-{attempt}"));
@@ -260,7 +263,7 @@ fn download(
             OsStr::new("--output"),
             OsStr::new("audio.media"),
         ];
-        match yt_dlp(session, args) {
+        match yt_dlp_after(&mut retries, session, args) {
             Ok(_) => {
                 let file = dir.join("audio.media");
                 return if file.is_file() {
@@ -270,10 +273,11 @@ fn download(
                 };
             }
             Err(error) if !session.audio_refused.get() => return Err(error),
-            Err(_) if attempt == failure::RETRIES => break,
+            Err(_) if retries == failure::RETRIES => break,
             Err(_) => {}
         }
-        thread::sleep(failure::backoff(attempt));
+        thread::sleep(failure::backoff(retries));
+        retries += 1;
         (json, _) = fetch_metadata(session, &video.canonical_url())?;
         format = info::audio_format(&json, track).ok_or_else(no_audio)?;
         progress::step("Fetching audio");

@@ -30,7 +30,8 @@ pub(crate) fn cached() -> Result<Vec<Cached>, Error> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             result => result.map_err(|error| unreadable(&directory, &error))?,
         };
-        if files.is_empty() {
+        // A failed request leaves its lock.
+        if files.iter().all(|file| file.lock) {
             continue;
         }
         files.sort_by(|a, b| a.path.cmp(&b.path));

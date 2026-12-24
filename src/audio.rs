@@ -114,9 +114,16 @@ pub fn check_ffprobe() -> Result<(), Error> {
 }
 
 fn check(tool: &str) -> Result<(), Error> {
-    temp::output(Command::new(tool).arg("-version"))
-        .map(drop)
-        .map_err(|error| failure(tool, &error))
+    let output =
+        temp::output(Command::new(tool).arg("-version")).map_err(|error| failure(tool, &error))?;
+    if !output.status.success() {
+        return Err(Error::new(
+            ErrorCode::MissingDependency,
+            format!("{tool} does not run"),
+            "Reinstall ffmpeg, for example with `brew reinstall ffmpeg`.",
+        ));
+    }
+    Ok(())
 }
 
 /// Overlapping chunks of a recording, decoded as they are asked for.

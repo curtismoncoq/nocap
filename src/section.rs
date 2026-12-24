@@ -1,5 +1,5 @@
 //! Narrowing a complete transcript: a time window, then a character limit.
-//! Retrieval always returns everything; these steps only choose from it.
+//! These steps only choose from what was retrieved.
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -127,7 +127,8 @@ struct Unit<'a> {
 ///
 /// A page ends between segments, and the next one starts where the first
 /// omitted segment does. Earlier segments still running then are repeated if
-/// they fit beside it. A segment longer than the limit is split, and its
+/// they fit beside it; a window that starts anywhere else is a new request, of
+/// which nothing is left out. A segment longer than the limit is split, and its
 /// continuation time lies proportionally far into it: a position, not a
 /// claim about when a word was said.
 pub fn cut(
@@ -170,11 +171,15 @@ pub fn cut(
             unit.segments.iter().any(|s| s.end > window.start)
         }));
         // Repeated text must not crowd out new text.
-        let new = (first_new < inside).then(|| units[first_new].chars);
-        let keep = usize::from(new.is_none());
-        let mut repeated: usize = page.iter().map(|&index| units[index].chars).sum();
-        while page.len() > keep && repeated.saturating_add(new.unwrap_or(0)) > max {
-            repeated -= units[page.remove(0)].chars;
+        let new = units[first_new..inside]
+            .first()
+            .filter(|unit| unit.start == window.start)
+            .map(|unit| unit.chars);
+        if let Some(new) = new {
+            let mut repeated: usize = page.iter().map(|&index| units[index].chars).sum();
+            while !page.is_empty() && repeated.saturating_add(new) > max {
+                repeated -= units[page.remove(0)].chars;
+            }
         }
     }
     page.extend(first_new..inside);

@@ -149,7 +149,7 @@ impl Report {
         let first = failed.first()?;
         let names: Vec<&str> = failed.iter().map(|check| check.name).collect();
         Some(Error::new(
-            first.code.unwrap_or(ErrorCode::IoError),
+            first.code.expect("a failed check has a code"),
             format!("doctor found problems with: {}", names.join(", ")),
             "Fix what the report marks as failed, then run `nocap doctor` again.",
         ))

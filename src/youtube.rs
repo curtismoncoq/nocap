@@ -154,7 +154,7 @@ enum Found {
     Speech(Box<Pending>),
 }
 
-/// Saves in `cache` what it learns of the video and its captions.
+/// Captions found are saved in `cache`.
 fn fetch(
     video: &Video,
     session: Session,
@@ -206,25 +206,20 @@ fn fetch(
             Err(error) => return Err(error),
         },
     };
-    let offer = reuse::Offer::new(&metadata, &audio_tracks, session.captions_withheld.get());
+    let findings = Findings {
+        offer: reuse::Offer::new(&metadata, &audio_tracks, session.captions_withheld.get()),
+        without_text,
+    };
     // A stream that just ended may not have all its captions yet.
     let complete = metadata.live_status.as_deref() != Some("post_live");
-    let keep = cache.filter(|_| complete);
-    if let Some(cache) = keep {
-        for (kind, key) in &without_text {
-            cache.save_transcript(*kind, key, None);
-        }
-    }
     let Some(captions) = captions else {
-        // Without it, nothing shows that a cached transcription may answer.
-        let cache = keep.filter(|cache| offer.save(cache)).is_some();
         let pending = Pending {
             session,
             workdir,
             json,
             metadata,
             audio,
-            cache,
+            findings: complete.then_some(findings),
         };
         return Ok(Found::Speech(Box::new(pending)));
     };
@@ -239,10 +234,26 @@ fn fetch(
         raw_segments: captions.raw_segments,
         ..about(video, metadata)
     };
-    let saved = keep.is_some_and(|cache| {
-        cache.save_transcript(kind, &captions.key, Some(&transcript)) && offer.save(cache)
+    let saved = cache.filter(|_| complete).is_some_and(|cache| {
+        cache.save_transcript(kind, &captions.key, Some(&transcript)) && findings.save(cache)
     });
     Ok(Found::Captions(Box::new(transcript), saved))
+}
+
+/// What extraction learned of a video's captions. Saved only along with the
+/// result it led to: a failed refresh leaves the earlier one to answer.
+struct Findings {
+    offer: reuse::Offer,
+    without_text: Vec<(TrackKind, String)>,
+}
+
+impl Findings {
+    fn save(&self, cache: &cache::Video) -> bool {
+        self.without_text
+            .iter()
+            .all(|(kind, key)| cache.save_transcript(*kind, key, None))
+            && self.offer.save(cache)
+    }
 }
 
 /// A transcript of the video with its metadata and no speech yet.
@@ -360,10 +371,16 @@ fn fetch_metadata(session: &Session, url: &str) -> Result<(serde_json::Value, Me
         session,
         // --write-subs writes nothing here, but without it yt-dlp keeps quiet
         // about captions it had to leave out.
-        ["--dump-single-json", "--write-subs", "--", url],
+        ["--dump-single-json", "--write-subs", "--", url].map(OsStr::new),
     )?)?;
-    let metadata = Metadata::deserialize(&json)
+    let mut metadata = Metadata::deserialize(&json)
         .map_err(|_| extraction_failed("yt-dlp returned unreadable metadata"))?;
+    if metadata.language.is_none() {
+        metadata.language = info::offered_audio(&json)?
+            .into_iter()
+            .find(|track| track.kind == TrackKind::Original)
+            .and_then(|track| track.language);
+    }
     // With it, yt-dlp answers a failed download by extracting all over again.
     if let Some(fields) = json.as_object_mut() {
         fields.remove("webpage_url");
@@ -469,9 +486,9 @@ fn automatic_track<'a>(automatic: &[&'a str], original: &str) -> Option<&'a str>
         })
 }
 
-/// The human caption track in the video's original language.
-fn human_track(metadata: &Metadata, original: Option<&str>) -> Result<String, Error> {
-    let tracks: Vec<&str> = metadata
+/// The human caption tracks in the video's original language, best first.
+fn human_tracks<'a>(metadata: &'a Metadata, original: Option<&str>) -> Result<Vec<&'a str>, Error> {
+    let mut tracks: Vec<&str> = metadata
         .subtitles
         .iter()
         .flat_map(BTreeMap::keys)
@@ -480,23 +497,15 @@ fn human_track(metadata: &Metadata, original: Option<&str>) -> Result<String, Er
         .collect();
 
     let Some(original) = original else {
-        return match tracks[..] {
-            [] => Err(no_captions()),
-            [only] => Ok(only.to_owned()),
-            _ => Err(ambiguous(&tracks)),
+        return if tracks.len() > 1 {
+            Err(ambiguous(&tracks))
+        } else {
+            Ok(tracks)
         };
     };
-
-    tracks
-        .iter()
-        .find(|code| code.eq_ignore_ascii_case(original))
-        .or_else(|| {
-            tracks
-                .iter()
-                .find(|code| primary(code) == primary(original))
-        })
-        .map(|code| (*code).to_owned())
-        .ok_or_else(no_captions)
+    tracks.retain(|code| primary(code) == primary(original));
+    tracks.sort_by_key(|code| !code.eq_ignore_ascii_case(original));
+    Ok(tracks)
 }
 
 fn ambiguous(tracks: &[&str]) -> Error {
@@ -511,15 +520,19 @@ fn ambiguous(tracks: &[&str]) -> Error {
 }
 
 /// Run yt-dlp with isolated settings, without a shell, and return its stdout.
-fn yt_dlp<I, S>(session: &Session, args: I) -> Result<Vec<u8>, Error>
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<OsStr>,
-{
-    let args: Vec<S> = args.into_iter().collect();
-    for attempt in 0.. {
+fn yt_dlp<const N: usize>(session: &Session, args: [&OsStr; N]) -> Result<Vec<u8>, Error> {
+    yt_dlp_after(&mut 0, session, args)
+}
+
+/// [`yt_dlp`] when `retries` were made already, which it goes on counting.
+fn yt_dlp_after<const N: usize>(
+    retries: &mut u32,
+    session: &Session,
+    args: [&OsStr; N],
+) -> Result<Vec<u8>, Error> {
+    loop {
         let mut command = Command::new("yt-dlp");
-        command.args(ISOLATION).args(&session.args).args(&args);
+        command.args(ISOLATION).args(&session.args).args(args);
         let output = temp::output(&mut command).map_err(|error| match error.kind() {
             io::ErrorKind::NotFound => Error::new(
                 ErrorCode::MissingDependency,
@@ -549,10 +562,13 @@ where
             &output.stdout,
             &output.stderr,
             session.authenticated,
-            attempt,
+            *retries,
         );
         match failure.retry_after {
-            Some(delay) => thread::sleep(delay),
+            Some(delay) => {
+                *retries += 1;
+                thread::sleep(delay);
+            }
             None => {
                 session
                     .audio_refused
@@ -561,7 +577,6 @@ where
             }
         }
     }
-    unreachable!("the last attempt returns")
 }
 
 /// The JSON document among the traffic lines `--print-traffic` adds to stdout.

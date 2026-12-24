@@ -288,6 +288,20 @@ fn truncates_between_segments_and_says_how_to_continue() {
 }
 
 #[test]
+fn a_limit_does_not_drop_text_running_into_the_window_unsaid() {
+    let sandbox = video(&[(0, 10_000, "first"), (10_000, 10_000, "second")], &[]);
+
+    let page = document(&sandbox, &["--start", "5", "--max-chars", "6"]);
+
+    assert_eq!(segments(&page), [(0.0, 10.0, "first".to_owned())]);
+    assert_eq!(page["truncated"], true);
+    assert_eq!(page["continuation_time"], json!(10.0));
+    let rest = document(&sandbox, &["--start", "10", "--max-chars", "6"]);
+    assert_eq!(segments(&rest), [(10.0, 20.0, "second".to_owned())]);
+    assert_eq!(rest["truncated"], false);
+}
+
+#[test]
 fn a_limit_that_fits_everything_is_not_truncation() {
     let sandbox = talk();
 
