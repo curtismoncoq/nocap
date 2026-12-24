@@ -2,6 +2,29 @@
 
 `nocap --help` and `nocap <command> --help` list every option and command.
 
+## Installing without Homebrew
+
+Homebrew installs nocap and everything it runs. Other ways to get `nocap`:
+
+- The install script in the [README](../README.md#installation).
+- An archive from the [releases page](https://github.com/curtismoncoq/nocap/releases).
+  The macOS binary is not notarized: if you downloaded it with a browser, run
+  `xattr -d com.apple.quarantine nocap` once. The Linux binary is statically
+  linked and runs on any x86_64 distribution.
+- A checkout of the repository, with Rust installed (on a Mac you also need
+  CMake): `cargo install --path . --locked`.
+
+### Programs nocap runs
+
+| Program | Needed for |
+| --- | --- |
+| `yt-dlp` | every YouTube video |
+| `deno` | full YouTube support in `yt-dlp` |
+| `ffmpeg`, `ffprobe` | transcription |
+
+nocap never checks for updates. Update it the way you installed it, and
+`yt-dlp` on its own whenever YouTube changes.
+
 ## Input
 
 One video or file per run. YouTube input is a watch, mobile, `youtu.be`,

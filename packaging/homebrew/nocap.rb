@@ -3,8 +3,8 @@
 class Nocap < Formula
   desc "Readable, attributable transcripts of YouTube videos from the command-line"
   homepage "https://github.com/curtismoncoq/nocap"
-  # PLACEHOLDER: there is no v0.1.0 release yet, and this sha256 is not real.
-  # docs/releasing.md says how to fill it in.
+  # Only CI builds this copy, from the checkout: the sha256 is not real. The one
+  # users install is in curtismoncoq/homebrew-tools.
   url "https://github.com/curtismoncoq/nocap/archive/refs/tags/v0.1.0.tar.gz"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
   license "MIT"

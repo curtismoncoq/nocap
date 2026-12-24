@@ -1,64 +1,56 @@
-# nocap
+<div align="center">
 
-`nocap` prints the transcript of a YouTube video, or of an audio or video file
-on your computer. It is made for coding agents and works just as well by hand.
+# nocap—read a YouTube video instead of watching it
 
-It reads YouTube's captions when there are some. When there are none, it
-transcribes the audio on your own computer. There is no account, no hosted
-service and no telemetry.
+<p><a href="https://github.com/curtismoncoq/nocap/blob/main/docs/images/nocap.svg"><img title="nocap logo" src="https://github.com/curtismoncoq/nocap/raw/main/docs/images/nocap.svg" width="320" height="320" alt="A baseball cap, crossed out"></a></p>
 
-| Platform | Captions | Local transcription |
-| --- | --- | --- |
-| macOS on Apple Silicon | yes | yes |
-| Linux x86_64 | yes | no |
+[![Release](https://img.shields.io/github/v/release/curtismoncoq/nocap?color=e05d44)](https://github.com/curtismoncoq/nocap/releases)
+[![CI](https://github.com/curtismoncoq/nocap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/curtismoncoq/nocap/actions/workflows/ci.yml)<br>
+[![License](https://img.shields.io/badge/license-MIT-4c1)](https://github.com/curtismoncoq/nocap/blob/main/LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux-3776ab)](#installation)
 
-## Install
+**[Installation](#installation)** &nbsp;&nbsp;&bull;&nbsp;&nbsp;
+**[Getting Started](#getting-started)** &nbsp;&nbsp;&bull;&nbsp;&nbsp;
+**[Features](#features)** &nbsp;&nbsp;&bull;&nbsp;&nbsp;
+**[Reference](https://github.com/curtismoncoq/nocap/blob/main/docs/reference.md)** &nbsp;&nbsp;&bull;&nbsp;&nbsp;
+**[Contributing](https://github.com/curtismoncoq/nocap/blob/main/docs/contributing.md)**
 
-With Homebrew, which also installs the programs nocap runs:
+</div>
+
+<img src="https://raw.githubusercontent.com/curtismoncoq/nocap/main/docs/images/cli.png" alt="nocap printing the start of one chapter of a video, with paragraph times and how to continue">
+
+## Introduction
+
+nocap prints the transcript of a YouTube video, or of an audio or video file on
+your computer, as Markdown. It's made for coding agents and works just as well
+by hand.
+
+It reads YouTube's captions when there are some, and cleans up the doubled lines
+of automatic ones. When there are none, it transcribes the audio on your own
+Mac. There is no account, no hosted service and no telemetry.
+
+## Installation
 
 ```sh
 brew install curtismoncoq/tools/nocap
 ```
 
-It builds from source unless the tap has a bottle for your system.
+Homebrew also installs the programs nocap runs: `yt-dlp`, `deno` and `ffmpeg`.
 
-Or with the install script, which downloads the release binary for your
-computer, checks its SHA-256 checksum and puts it in `~/.local/bin`, without
-`sudo`:
+Or, without Homebrew:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/curtismoncoq/nocap/main/scripts/install.sh | sh
 ```
 
-To install somewhere else, end the line with `| sh -s -- DIRECTORY`. You can
-also download an archive from the
-[releases page](https://github.com/curtismoncoq/nocap/releases) yourself. The
-macOS binary needs macOS 13.3 or later and is not notarized: if you downloaded
-it with a browser, run `xattr -d com.apple.quarantine nocap` once. The Linux
-binary is statically linked and runs on any x86_64 distribution.
+This checks the download's SHA-256 checksum and puts `nocap` in `~/.local/bin`,
+without `sudo`. For another folder, end the line with `| sh -s -- DIRECTORY`.
+Install the [other programs](https://github.com/curtismoncoq/nocap/blob/main/docs/reference.md#programs-nocap-runs) yourself.
 
-Or from a checkout of this repository, with Rust installed (on a Mac you also
-need CMake):
-
-```sh
-cargo install --path . --locked
-```
-
-nocap runs these programs. Homebrew installs them with nocap; otherwise install
-them yourself:
-
-| Program | Needed for |
-| --- | --- |
-| `yt-dlp` | every YouTube video |
-| `deno` | full YouTube support in `yt-dlp` |
-| `ffmpeg`, `ffprobe` | transcription |
-
-```sh
-brew install yt-dlp deno ffmpeg
-```
-
-nocap never checks for updates and sends no telemetry. Update it the way you
-installed it, and `yt-dlp` on its own whenever YouTube changes.
+| Platform | Captions | Local transcription |
+| --- | --- | --- |
+| macOS 13.3 or later on Apple Silicon | yes | yes |
+| Linux x86_64 | yes | no |
 
 Then check the setup:
 
@@ -66,24 +58,34 @@ Then check the setup:
 nocap doctor
 ```
 
-## Quick start
+## Getting started
+
+Give it a link, in quotes:
 
 ```sh
 nocap "https://youtu.be/dQw4w9WgXcQ"
 ```
 
-The transcript is Markdown on standard output, headed by the title, channel,
-duration and source. Progress and errors go to standard error. Put links in
-quotes.
+Or a file (Apple Silicon only):
 
-**Models are downloaded automatically.** The first time a transcription is
-needed, nocap downloads a speech model, from about 0.5 GB to 2.4 GB. With
-`--quiet` or `--json` it does so without saying anything. See
-[turning downloads off](docs/reference.md#turning-downloads-off).
+```sh
+nocap recording.m4a
+```
 
-## Common tasks
+- The transcript goes to standard output, progress and errors to standard error.
+- **Speech models are downloaded automatically.** The first time a transcription
+  is needed, nocap downloads one, from about 0.5 GB to 2.4 GB. With `--quiet` or
+  `--json` it does so without saying anything. You can
+  [turn that off](https://github.com/curtismoncoq/nocap/blob/main/docs/reference.md#turning-downloads-off),
+  or pass `--captions-only`.
+- `nocap setup` saves your usual languages and whether you prefer speed or
+  accuracy. It's optional.
 
-Look at a long video before reading it, then read a part:
+## Features
+
+### Read only the part you need
+
+Look at a long video first, then read one chapter or a time range:
 
 ```sh
 nocap --info "https://youtu.be/dQw4w9WgXcQ"
@@ -93,7 +95,11 @@ nocap --start 10:00 --end 15:00 "https://youtu.be/dQw4w9WgXcQ"
 nocap --from-url-time "https://youtu.be/dQw4w9WgXcQ?t=90"
 ```
 
-Keep the output small, with paragraph times or as JSON:
+### Made for agents
+
+`--max-chars` cuts the output between captions and says where to continue.
+`--json` prints one document, and failures come with a code, a hint and their
+own exit status.
 
 ```sh
 nocap --max-chars 8000 "https://youtu.be/dQw4w9WgXcQ"
@@ -101,45 +107,74 @@ nocap --timestamps "https://youtu.be/dQw4w9WgXcQ"
 nocap --json "https://youtu.be/dQw4w9WgXcQ"
 ```
 
-Choose a language, or decide where the text comes from:
+The [agent skill](https://github.com/curtismoncoq/nocap/blob/main/skills/nocap/SKILL.md)
+teaches a coding agent to use it. For Claude Code, from a checkout:
+
+```sh
+mkdir -p ~/.claude/skills
+cp -R skills/nocap ~/.claude/skills/
+```
+
+Other agents that read `SKILL.md` folders take the same folder.
+
+### The original language, not a translation
+
+nocap reads captions in the language the video was spoken in, human ones before
+automatic ones, and asks rather than guesses if it can't tell which that is. You
+can pick another language, or a dubbed audio track:
 
 ```sh
 nocap --lang fr "https://youtu.be/dQw4w9WgXcQ"
-nocap --captions-only "https://youtu.be/dQw4w9WgXcQ"
+nocap --audio-lang de "https://youtu.be/dQw4w9WgXcQ"
+```
+
+### Transcription on your Mac
+
+Without captions, nocap picks a speech model for the language, downloads it once
+and transcribes locally with Metal. Models are kept in the Hugging Face cache,
+so other apps can share them.
+
+```sh
 nocap --transcribe "https://youtu.be/dQw4w9WgXcQ"
+nocap models recommend --languages en,fr
 ```
 
-Transcribe a file (Apple Silicon only):
+### Asks YouTube once
 
-```sh
-nocap recording.m4a
+Transcripts are cached, so reading another part of a video needs no network.
+Agents asking for the same video at the same time share one run. `--refresh`
+fetches again.
+
+## Configuration
+
+`~/.config/nocap/config.toml` is optional:
+
+```toml
+languages = ["en", "fr"]   # the languages you usually listen to
+preference = "balanced"    # "fast" (default), "balanced" or "accurate"
+
+[models]
+auto_download = false      # never download a speech model unasked
 ```
 
-Optionally, save your usual languages and whether you prefer speed or accuracy:
+The [reference](https://github.com/curtismoncoq/nocap/blob/main/docs/reference.md)
+has every option and setting, and what to do when something fails.
 
-```sh
-nocap setup
-```
+## Status
 
-## More
+nocap is a personal project and still experimental. It depends on `yt-dlp`, which
+breaks when YouTube changes: if videos stop working, update `yt-dlp` first.
+Transcripts are only as good as the captions or the speech model, so check
+anything important against the video.
 
-- [Reference](docs/reference.md): options, configuration, models, caches,
-  privacy, exit codes and what to do when something fails.
-- [Agent skill](skills/nocap/SKILL.md): teaches a coding agent to use nocap. To
-  install it for Claude Code, copy the folder into your skills directory:
+## Contributing
 
-  ```sh
-  mkdir -p ~/.claude/skills
-  cp -R skills/nocap ~/.claude/skills/
-  ```
+See [docs/contributing.md](https://github.com/curtismoncoq/nocap/blob/main/docs/contributing.md)
+for setup, the project layout and how tests work.
 
-  Other agents that read `SKILL.md` folders take the same folder in their own
-  skills directory.
+## License
 
-## Licence
-
-nocap is [MIT licensed](LICENSE). The licences of what its binaries contain are
-in the [third-party notices](THIRD-PARTY-NOTICES.md).
-
-Speech models are not part of nocap. Each has its own licence, shown by
-`nocap models list`.
+nocap is released under the [MIT License](https://github.com/curtismoncoq/nocap/blob/main/LICENSE).
+The licenses of what its binaries contain are in the
+[third-party notices](https://github.com/curtismoncoq/nocap/blob/main/THIRD-PARTY-NOTICES.md).
+Speech models keep their own licenses, shown by `nocap models list`.
