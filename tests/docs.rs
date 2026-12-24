@@ -130,8 +130,8 @@ fn documented_flags_and_help_agree() {
 
     for doc in DOCS {
         for flag in flags(&read(doc)) {
-            // These are cargo's.
-            if ["--path", "--locked", "--help"].contains(&flag.as_str()) {
+            // These are cargo's and brew's.
+            if ["--path", "--locked", "--help", "--prefix"].contains(&flag.as_str()) {
                 continue;
             }
             assert!(offered.contains(&flag), "{doc} names {flag}");
